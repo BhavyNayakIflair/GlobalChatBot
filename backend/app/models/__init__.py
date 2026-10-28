@@ -1,0 +1,21 @@
+"""All ORM models. Import from here so Alembic autogenerate sees every table."""
+
+from app.models.base import Base
+from app.models.chatbot import Chatbot
+from app.models.conversation import Conversation, Lead, Message
+from app.models.integration import Integration
+from app.models.knowledge import KnowledgeChunk, KnowledgeDocument
+from app.models.tenant import Tenant, User
+
+__all__ = [
+    "Base",
+    "Chatbot",
+    "Conversation",
+    "Integration",
+    "KnowledgeChunk",
+    "KnowledgeDocument",
+    "Lead",
+    "Message",
+    "Tenant",
+    "User",
+]

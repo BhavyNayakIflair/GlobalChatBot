@@ -1,0 +1,146 @@
+"""Unauthenticated endpoints called by the embeddable widget on customer websites."""
+
+import json
+from urllib.parse import urlparse
+
+from fastapi import APIRouter, HTTPException, Request, status
+from fastapi.responses import StreamingResponse
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.ai.engine import ChatEngine
+from app.api.deps import DB
+from app.core.config import settings
+from app.core.database import SessionLocal
+from app.core.rate_limit import RateLimiter
+from app.models import Chatbot, Conversation, Message
+from app.schemas import ChatRequest, ChatResponse, MessageOut, WidgetConfig
+
+router = APIRouter(prefix="/public", tags=["public widget"])
+limiter = RateLimiter(settings.rate_limit_per_minute)
+
+
+def _origin_host(request: Request) -> str | None:
+    origin = request.headers.get("origin") or request.headers.get("referer")
+    return urlparse(origin).hostname if origin else None
+
+
+def _domain_allowed(chatbot: Chatbot, host: str | None) -> bool:
+    allowed = chatbot.allowed_domains or []
+    if not allowed:
+        return True
+    if host is None:
+        return False
+    if host in ("localhost", "127.0.0.1"):
+        return settings.app_env == "development" or host in allowed
+    return any(host == d or (d.startswith("*.") and host.endswith(d[1:])) or host.endswith("." + d) for d in allowed)
+
+
+def load_public_chatbot(db: Session, public_key: str, request: Request) -> Chatbot:
+    chatbot = db.scalar(select(Chatbot).where(Chatbot.public_key == public_key))
+    if not chatbot or not chatbot.is_active:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Chatbot not found")
+    if not _domain_allowed(chatbot, _origin_host(request)):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "This website is not allowed to use this chatbot")
+    return chatbot
+
+
+def _check_message(body: ChatRequest, request: Request) -> str:
+    client = request.client.host if request.client else "unknown"
+    if not limiter.allow(f"{client}:{body.visitor_id}"):
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many messages, please slow down")
+    text = body.message.strip()
+    if not text or len(text) > settings.max_message_length:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Message is empty or too long")
+    return text
+
+
+def _get_or_create_conversation(db: Session, chatbot: Chatbot, body: ChatRequest, request: Request) -> Conversation:
+    if body.conversation_id:
+        conversation = db.get(Conversation, body.conversation_id)
+        if conversation and conversation.chatbot_id == chatbot.id and conversation.visitor_id == body.visitor_id:
+            if body.page_url:
+                conversation.page_url = body.page_url
+            return conversation
+    conversation = Conversation(
+        chatbot_id=chatbot.id,
+        visitor_id=body.visitor_id,
+        page_url=body.page_url,
+        meta={**body.metadata, "user_agent": request.headers.get("user-agent", "")[:300]},
+    )
+    db.add(conversation)
+    db.commit()
+    return conversation
+
+
+@router.get("/chatbots/{public_key}/config", response_model=WidgetConfig)
+def widget_config(public_key: str, request: Request, db: DB):
+    chatbot = load_public_chatbot(db, public_key, request)
+    return WidgetConfig(
+        name=chatbot.name,
+        welcome_message=chatbot.welcome_message,
+        suggested_questions=chatbot.suggested_questions or [],
+        theme=chatbot.theme or {},
+    )
+
+
+@router.get("/chatbots/{public_key}/conversations/{conversation_id}", response_model=list[MessageOut])
+def conversation_history(public_key: str, conversation_id: str, visitor_id: str, request: Request, db: DB):
+    """Restore the chat when the visitor navigates to another page."""
+    chatbot = load_public_chatbot(db, public_key, request)
+    conversation = db.get(Conversation, conversation_id)
+    if not conversation or conversation.chatbot_id != chatbot.id or conversation.visitor_id != visitor_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Conversation not found")
+    return [
+        MessageOut(id=m.id, role=m.role, content=m.content, meta={}, created_at=m.created_at)
+        for m in db.scalars(
+            select(Message)
+            .where(Message.conversation_id == conversation.id, Message.role.in_(["user", "assistant"]))
+            .order_by(Message.created_at)
+        )
+    ]
+
+
+@router.post("/chatbots/{public_key}/chat", response_model=ChatResponse)
+def chat(public_key: str, body: ChatRequest, request: Request, db: DB):
+    """Non-streaming chat, handy for server-to-server integrations and simple clients."""
+    chatbot = load_public_chatbot(db, public_key, request)
+    text = _check_message(body, request)
+    conversation = _get_or_create_conversation(db, chatbot, body, request)
+    reply, done = "", {}
+    for event in ChatEngine(db, chatbot, conversation).stream_reply(text):
+        if event["type"] == "delta":
+            reply += event["text"]
+        elif event["type"] == "done":
+            done = event
+    return ChatResponse(
+        conversation_id=conversation.id, message_id=done["message_id"], reply=reply.strip(), sources=done["sources"]
+    )
+
+
+@router.post("/chatbots/{public_key}/chat/stream")
+def chat_stream(public_key: str, body: ChatRequest, request: Request, db: DB):
+    """Server-Sent Events stream used by the website widget."""
+    chatbot = load_public_chatbot(db, public_key, request)
+    text = _check_message(body, request)
+    conversation = _get_or_create_conversation(db, chatbot, body, request)
+    chatbot_id, conversation_id = chatbot.id, conversation.id
+
+    def events():
+        # Own session: the request-scoped one may be closed before the stream finishes.
+        with SessionLocal() as session:
+            bot = session.get(Chatbot, chatbot_id)
+            conv = session.get(Conversation, conversation_id)
+            yield _sse({"type": "start", "conversation_id": conversation_id})
+            for event in ChatEngine(session, bot, conv).stream_reply(text):
+                yield _sse(event)
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+def _sse(data: dict) -> str:
+    return f"data: {json.dumps(data)}\n\n"

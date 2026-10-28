@@ -1,0 +1,118 @@
+import csv
+import io
+
+from fastapi import APIRouter, HTTPException, Query, status
+from fastapi.responses import StreamingResponse
+from sqlalchemy import func, select
+
+from app.api.deps import DB, CurrentUser
+from app.models import Chatbot, Conversation, Lead, Message
+from app.schemas import ConversationDetail, ConversationOut, LeadOut
+
+router = APIRouter(tags=["conversations"])
+
+
+def _tenant_chatbot_ids(db, user) -> list[str]:
+    return list(db.scalars(select(Chatbot.id).where(Chatbot.tenant_id == user.tenant_id)))
+
+
+def _scope(db, user, chatbot_id: str | None) -> list[str]:
+    ids = _tenant_chatbot_ids(db, user)
+    if chatbot_id:
+        if chatbot_id not in ids:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Chatbot not found")
+        return [chatbot_id]
+    return ids
+
+
+@router.get("/conversations", response_model=list[ConversationOut])
+def list_conversations(
+    db: DB,
+    user: CurrentUser,
+    chatbot_id: str | None = None,
+    limit: int = Query(50, le=200),
+    offset: int = 0,
+):
+    conversations = db.scalars(
+        select(Conversation)
+        .where(Conversation.chatbot_id.in_(_scope(db, user, chatbot_id)))
+        .order_by(Conversation.updated_at.desc())
+        .limit(limit)
+        .offset(offset)
+    ).all()
+    ids = [c.id for c in conversations]
+    counts = dict(
+        db.execute(
+            select(Message.conversation_id, func.count())
+            .where(Message.conversation_id.in_(ids), Message.role.in_(["user", "assistant"]))
+            .group_by(Message.conversation_id)
+        ).all()
+    )
+    result = []
+    for c in conversations:
+        out = ConversationOut.model_validate(c)
+        out.message_count = counts.get(c.id, 0)
+        last = db.scalar(
+            select(Message.content)
+            .where(Message.conversation_id == c.id, Message.role == "user")
+            .order_by(Message.created_at.desc())
+            .limit(1)
+        )
+        out.last_message = (last or "")[:140]
+        result.append(out)
+    return result
+
+
+@router.get("/conversations/{conversation_id}", response_model=ConversationDetail)
+def get_conversation(conversation_id: str, db: DB, user: CurrentUser):
+    conversation = db.get(Conversation, conversation_id)
+    if not conversation or conversation.chatbot_id not in _tenant_chatbot_ids(db, user):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Conversation not found")
+    out = ConversationDetail.model_validate(conversation)
+    out.message_count = len(conversation.messages)
+    return out
+
+
+@router.get("/leads", response_model=list[LeadOut])
+def list_leads(db: DB, user: CurrentUser, chatbot_id: str | None = None, limit: int = Query(100, le=500)):
+    return db.scalars(
+        select(Lead)
+        .where(Lead.chatbot_id.in_(_scope(db, user, chatbot_id)))
+        .order_by(Lead.created_at.desc())
+        .limit(limit)
+    ).all()
+
+
+@router.get("/leads/export")
+def export_leads(db: DB, user: CurrentUser, chatbot_id: str | None = None):
+    leads = db.scalars(
+        select(Lead).where(Lead.chatbot_id.in_(_scope(db, user, chatbot_id))).order_by(Lead.created_at.desc())
+    ).all()
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(["created_at", "name", "email", "phone", "note", "chatbot_id", "conversation_id"])
+    for lead in leads:
+        writer.writerow(
+            [lead.created_at.isoformat(), lead.name, lead.email, lead.phone, lead.note, lead.chatbot_id, lead.conversation_id]
+        )
+    return StreamingResponse(
+        iter([buffer.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=leads.csv"},
+    )
+
+
+@router.get("/dashboard/stats")
+def dashboard_stats(db: DB, user: CurrentUser):
+    ids = _tenant_chatbot_ids(db, user)
+    conversation_ids = select(Conversation.id).where(Conversation.chatbot_id.in_(ids))
+    return {
+        "chatbots": len(ids),
+        "conversations": db.scalar(select(func.count()).select_from(Conversation).where(Conversation.chatbot_id.in_(ids))),
+        "messages": db.scalar(
+            select(func.count()).select_from(Message).where(
+                Message.conversation_id.in_(conversation_ids), Message.role == "user"
+            )
+        ),
+        "leads": db.scalar(select(func.count()).select_from(Lead).where(Lead.chatbot_id.in_(ids))),
+    }

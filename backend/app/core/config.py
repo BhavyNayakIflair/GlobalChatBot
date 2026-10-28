@@ -1,0 +1,85 @@
+from functools import lru_cache
+
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    app_name: str = "Global Chatbot Platform"
+    app_env: str = "development"
+    debug: bool = True
+
+    database_url: str = "postgresql+psycopg://chatbot_user:change_me@localhost:5432/chatbot_db"
+
+    secret_key: str = "replace_with_a_secure_random_secret"
+    access_token_expire_minutes: int = 60 * 24
+
+    # LLM. Provider "openai" works with any OpenAI-compatible API via OPENAI_BASE_URL.
+    # Provider "mock" is an offline rule-based bot used for development and tests.
+    default_llm_provider: str = "openai"
+    default_llm_model: str = "gpt-4o-mini"
+    openai_api_key: str = ""
+    openai_base_url: str | None = None
+
+    # Embeddings for semantic search (pgvector). Provider "openai" falls back to the offline "hash"
+    # embedder when no key is set; "none" disables vectors (keyword search only).
+    # EMBEDDING_DIMENSIONS is baked into the knowledge_chunks.embedding column by the migration.
+    embedding_provider: str = "openai"
+    embedding_model: str = "text-embedding-3-small"
+    embedding_dimensions: int = 1536
+    embedding_api_key: str = ""  # defaults to OPENAI_API_KEY
+    embedding_base_url: str | None = None  # defaults to OPENAI_BASE_URL
+
+    # Retrieval: "hybrid" (vector + keyword, fused), "vector" or "bm25".
+    retrieval_mode: str = "hybrid"
+    retrieval_top_k: int = 4
+    # Vector matches below this cosine similarity are dropped (tune per embedding model).
+    vector_min_similarity: float = 0.25
+
+    # Public URL of this API, used to build widget embed snippets.
+    public_base_url: str = "http://localhost:8000"
+    frontend_url: str = "http://localhost:5173"
+
+    # Outgoing email (used by the email integration when it has no own SMTP settings).
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
+    smtp_use_tls: bool = True
+
+    # Public widget protection
+    rate_limit_per_minute: int = 30
+    max_message_length: int = 2000
+    history_limit: int = 20
+
+    @field_validator(
+        "default_llm_model", "default_llm_provider", "embedding_provider", "embedding_model", mode="before"
+    )
+    @classmethod
+    def _empty_to_default(cls, value, info):
+        if value in (None, ""):
+            return cls.model_fields[info.field_name].default
+        return value
+
+    @field_validator("openai_base_url", "embedding_base_url", mode="before")
+    @classmethod
+    def _empty_to_none(cls, value):
+        return value or None
+
+    @property
+    def llm_provider(self) -> str:
+        """Effective provider: falls back to the offline mock when no API key is set."""
+        if self.default_llm_provider == "openai" and not self.openai_api_key:
+            return "mock"
+        return self.default_llm_provider
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
+
+
+settings = get_settings()

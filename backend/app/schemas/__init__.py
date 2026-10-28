@@ -1,0 +1,199 @@
+from datetime import datetime
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
+
+
+class ORMModel(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+
+# ---------- Auth ----------
+class RegisterRequest(BaseModel):
+    company_name: str = Field(min_length=1, max_length=200)
+    full_name: str = Field(default="", max_length=200)
+    email: EmailStr
+    password: str = Field(min_length=8, max_length=128)
+
+
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+
+
+class UserOut(ORMModel):
+    id: str
+    email: str
+    full_name: str
+    role: str
+    tenant_id: str
+    tenant_name: str = ""
+
+
+# ---------- Chatbots ----------
+class ChatbotBase(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    is_active: bool = True
+    system_prompt: str | None = None
+    welcome_message: str | None = None
+    suggested_questions: list[str] = []
+    llm_provider: str | None = None
+    llm_model: str | None = None
+    temperature: float = Field(default=0.3, ge=0, le=2)
+    max_tokens: int = Field(default=600, ge=50, le=8000)
+    enabled_tools: list[str] = []
+    allowed_domains: list[str] = []
+    theme: dict[str, Any] = {}
+
+
+class ChatbotCreate(ChatbotBase):
+    pass
+
+
+class ChatbotUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    is_active: bool | None = None
+    system_prompt: str | None = None
+    welcome_message: str | None = None
+    suggested_questions: list[str] | None = None
+    llm_provider: str | None = None
+    llm_model: str | None = None
+    temperature: float | None = Field(default=None, ge=0, le=2)
+    max_tokens: int | None = Field(default=None, ge=50, le=8000)
+    enabled_tools: list[str] | None = None
+    allowed_domains: list[str] | None = None
+    theme: dict[str, Any] | None = None
+
+
+class ChatbotOut(ORMModel):
+    id: str
+    name: str
+    public_key: str
+    is_active: bool
+    system_prompt: str
+    welcome_message: str
+    suggested_questions: list[str]
+    llm_provider: str | None
+    llm_model: str | None
+    temperature: float
+    max_tokens: int
+    enabled_tools: list[str]
+    allowed_domains: list[str]
+    theme: dict[str, Any]
+    created_at: datetime
+    updated_at: datetime
+
+
+# ---------- Knowledge ----------
+class KnowledgeTextCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=300)
+    content: str = Field(min_length=1)
+
+
+class KnowledgeUrlCreate(BaseModel):
+    url: str = Field(pattern=r"^https?://")
+    title: str | None = None
+
+
+class KnowledgeDocumentOut(ORMModel):
+    id: str
+    title: str
+    source_type: str
+    source: str
+    created_at: datetime
+    chunk_count: int = 0
+    characters: int = 0
+
+
+class KnowledgeDocumentDetail(KnowledgeDocumentOut):
+    content: str
+
+
+# ---------- Conversations ----------
+class MessageOut(ORMModel):
+    id: str
+    role: str
+    content: str
+    meta: dict[str, Any]
+    created_at: datetime
+
+
+class ConversationOut(ORMModel):
+    id: str
+    chatbot_id: str
+    visitor_id: str
+    page_url: str
+    status: str
+    meta: dict[str, Any]
+    created_at: datetime
+    updated_at: datetime
+    message_count: int = 0
+    last_message: str = ""
+
+
+class ConversationDetail(ConversationOut):
+    messages: list[MessageOut]
+
+
+class LeadOut(ORMModel):
+    id: str
+    chatbot_id: str
+    conversation_id: str | None
+    name: str
+    email: str
+    phone: str
+    note: str
+    data: dict[str, Any]
+    created_at: datetime
+
+
+# ---------- Integrations ----------
+class IntegrationCreate(BaseModel):
+    type: str
+    name: str = ""
+    config: dict[str, Any] = {}
+    is_enabled: bool = True
+
+
+class IntegrationUpdate(BaseModel):
+    name: str | None = None
+    config: dict[str, Any] | None = None
+    is_enabled: bool | None = None
+
+
+class IntegrationOut(ORMModel):
+    id: str
+    chatbot_id: str
+    type: str
+    name: str
+    config: dict[str, Any]
+    is_enabled: bool
+    created_at: datetime
+
+
+# ---------- Public widget ----------
+class WidgetConfig(BaseModel):
+    name: str
+    welcome_message: str
+    suggested_questions: list[str]
+    theme: dict[str, Any]
+
+
+class ChatRequest(BaseModel):
+    message: str = Field(min_length=1)
+    visitor_id: str = Field(min_length=1, max_length=64)
+    conversation_id: str | None = None
+    page_url: str = Field(default="", max_length=1000)
+    metadata: dict[str, Any] = {}
+
+
+class ChatResponse(BaseModel):
+    conversation_id: str
+    message_id: str
+    reply: str
+    sources: list[str] = []
