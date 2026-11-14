@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, field
 
 
@@ -34,3 +34,17 @@ class LLMProvider(ABC):
         max_tokens: int,
         tools: list[dict] | None = None,
     ) -> Iterator[StreamEvent]: ...
+
+    async def astream(
+        self,
+        messages: list[dict],
+        *,
+        model: str,
+        temperature: float,
+        max_tokens: int,
+        tools: list[dict] | None = None,
+    ) -> AsyncIterator[StreamEvent]:
+        """Asynchronous stream. Providers can override for native async client streaming."""
+        for event in self.stream(messages, model=model, temperature=temperature, max_tokens=max_tokens, tools=tools):
+            yield event
+

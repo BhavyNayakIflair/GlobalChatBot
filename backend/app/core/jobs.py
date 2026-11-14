@@ -83,7 +83,14 @@ def update_job_progress(db: Session, job_id: str, progress: int, status: str = "
 
 def process_job(job_id: str) -> bool:
     """Fetch and execute a single job by its ID. Handles progress, retries, and dead-lettering."""
+    if not _HANDLERS:
+        try:
+            import app.worker  # noqa: F401
+        except Exception:
+            pass
+
     with SessionLocal() as db:
+
         job = db.get(Job, job_id)
         if not job:
             logger.error("Job %s not found in database", job_id)
