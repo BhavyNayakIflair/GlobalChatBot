@@ -36,5 +36,5 @@ class CaptureLeadTool(Tool):
         )
         ctx.db.add(lead)
         ctx.db.commit()
-        notify_new_lead(ctx.chatbot, lead, ctx.integrations)
+        notify_new_lead(ctx.chatbot, lead, ctx.integrations, db=ctx.db)
         return {"ok": True, "message": "Thanks! I've passed your details to the team and they'll be in touch soon."}
