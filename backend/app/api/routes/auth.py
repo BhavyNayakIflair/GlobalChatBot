@@ -1,4 +1,25 @@
-from fastapi import APIRouter, HTTPException, status
+from collections import defaultdict
+import time
+
+# Simple in‑memory login throttling store: {key -> [timestamps]}
+# key is "ip" or "email" (we track per‑email)
+_login_attempts: defaultdict[str, list[float]] = defaultdict(list)
+
+def _throttle_allowed(key: str) -> bool:
+    """Return True if the number of recent attempts is below the limit.
+    Cleans up timestamps older than the configured window.
+    """
+    now = time.time()
+    attempts = _login_attempts[key]
+    # discard old attempts
+    window = settings.login_attempt_window
+    attempts = [t for t in attempts if now - t < window]
+    _login_attempts[key] = attempts
+    return len(attempts) < settings.login_attempts_limit
+
+def _record_attempt(key: str) -> None:
+    _login_attempts[key].append(time.time())
+
 from sqlalchemy import select
 
 from app.api.deps import DB, CurrentUser
