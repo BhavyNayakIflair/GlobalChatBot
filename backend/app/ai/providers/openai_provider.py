@@ -1,7 +1,7 @@
 import json
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 
-from openai import OpenAI
+from openai import AsyncOpenAI, OpenAI
 
 from app.ai.providers.base import LLMProvider, StreamEvent, ToolCall
 from app.core.config import settings
@@ -13,15 +13,29 @@ class OpenAIProvider(LLMProvider):
     name = "openai"
 
     def __init__(self):
-        self.client = OpenAI(api_key=settings.openai_api_key, base_url=settings.openai_base_url)
+        # Configure with explicit timeouts (30s) and retries (2)
+        self.client = OpenAI(
+            api_key=settings.openai_api_key or "mock-key",
+            base_url=settings.openai_base_url,
+            timeout=30.0,
+            max_retries=2,
+        )
+        self.async_client = AsyncOpenAI(
+            api_key=settings.openai_api_key or "mock-key",
+            base_url=settings.openai_base_url,
+            timeout=30.0,
+            max_retries=2,
+        )
 
-    def stream(self, messages, *, model, temperature, max_tokens, tools=None) -> Iterator[StreamEvent]:
+    def _prepare_kwargs(self, messages, *, model, temperature, max_tokens, tools=None) -> dict:
         kwargs: dict = {"model": model, "messages": messages, "temperature": temperature, "stream": True}
-        # Official API uses max_completion_tokens; most compatible servers still expect max_tokens.
         kwargs["max_tokens" if settings.openai_base_url else "max_completion_tokens"] = max_tokens
         if tools:
             kwargs["tools"] = tools
+        return kwargs
 
+    def stream(self, messages, *, model, temperature, max_tokens, tools=None) -> Iterator[StreamEvent]:
+        kwargs = self._prepare_kwargs(messages, model=model, temperature=temperature, max_tokens=max_tokens, tools=tools)
         pending: dict[int, dict] = {}
         for chunk in self.client.chat.completions.create(**kwargs):
             if not chunk.choices:
@@ -46,3 +60,32 @@ class OpenAIProvider(LLMProvider):
                     args = {}
                 calls.append(ToolCall(id=slot["id"], name=slot["name"], arguments=args))
             yield StreamEvent(type="tool_calls", tool_calls=calls)
+
+    async def astream(self, messages, *, model, temperature, max_tokens, tools=None) -> AsyncIterator[StreamEvent]:
+        kwargs = self._prepare_kwargs(messages, model=model, temperature=temperature, max_tokens=max_tokens, tools=tools)
+        pending: dict[int, dict] = {}
+        stream = await self.async_client.chat.completions.create(**kwargs)
+        async for chunk in stream:
+            if not chunk.choices:
+                continue
+            delta = chunk.choices[0].delta
+            if delta.content:
+                yield StreamEvent(type="text", text=delta.content)
+            for tc in delta.tool_calls or []:
+                slot = pending.setdefault(tc.index, {"id": "", "name": "", "arguments": ""})
+                if tc.id:
+                    slot["id"] = tc.id
+                if tc.function:
+                    slot["name"] += tc.function.name or ""
+                    slot["arguments"] += tc.function.arguments or ""
+
+        if pending:
+            calls = []
+            for slot in pending.values():
+                try:
+                    args = json.loads(slot["arguments"] or "{}")
+                except json.JSONDecodeError:
+                    args = {}
+                calls.append(ToolCall(id=slot["id"], name=slot["name"], arguments=args))
+            yield StreamEvent(type="tool_calls", tool_calls=calls)
+

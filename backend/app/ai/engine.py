@@ -2,7 +2,7 @@
 
 import json
 import logging
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -145,3 +145,76 @@ class ChatEngine:
         self.db.add(message)
         self.db.commit()
         yield {"type": "done", "message_id": message.id, "sources": sources}
+
+    async def astream_reply(self, user_text: str) -> AsyncIterator[dict]:
+        """Asynchronous reply stream for non-blocking ASGI streaming responses."""
+        self.db.add(Message(conversation_id=self.conversation.id, role="user", content=user_text))
+        self.db.commit()
+
+        system, sources = self._system_messages(user_text)
+        messages = system + self._history()
+        specs = [t.spec() for t in self.tools.values()] or None
+        model = self.chatbot.llm_model or settings.default_llm_model
+
+        reply = ""
+        tools_used: list[dict] = []
+        try:
+            for round_ in range(MAX_TOOL_ROUNDS + 1):
+                tool_calls = []
+                async for event in self.provider.astream(
+                    messages,
+                    model=model,
+                    temperature=self.chatbot.temperature,
+                    max_tokens=self.chatbot.max_tokens,
+                    tools=specs,
+                ):
+                    if event.type == "text":
+                        reply += event.text
+                        yield {"type": "delta", "text": event.text}
+                    elif event.type == "tool_calls":
+                        tool_calls = event.tool_calls
+                if not tool_calls:
+                    break
+
+                messages.append(
+                    {
+                        "role": "assistant",
+                        "content": None,
+                        "tool_calls": [
+                            {
+                                "id": c.id,
+                                "type": "function",
+                                "function": {"name": c.name, "arguments": json.dumps(c.arguments)},
+                            }
+                            for c in tool_calls
+                        ],
+                    }
+                )
+                for call in tool_calls:
+                    yield {"type": "tool", "name": call.name}
+                    result = self._run_tool(call.name, call.arguments)
+                    tools_used.append({"name": call.name, "arguments": call.arguments, "result": result})
+                    messages.append({"role": "tool", "tool_call_id": call.id, "content": json.dumps(result)})
+                if round_ >= MAX_TOOL_ROUNDS - 1:
+                    specs = None
+        except Exception:
+            logger.exception("LLM provider failed for chatbot %s", self.chatbot.id)
+            if not reply:
+                reply = FALLBACK_ERROR
+                yield {"type": "delta", "text": reply}
+
+        message = Message(
+            conversation_id=self.conversation.id,
+            role="assistant",
+            content=reply.strip(),
+            meta={
+                "provider": resolve_provider_name(self.chatbot.llm_provider),
+                "model": model,
+                "sources": sources,
+                "tools": tools_used,
+            },
+        )
+        self.db.add(message)
+        self.db.commit()
+        yield {"type": "done", "message_id": message.id, "sources": sources}
+
