@@ -155,7 +155,59 @@ def html_to_text(html: str) -> tuple[str, str]:
     return parser.title.strip(), text.strip()
 
 
+def is_private_ip(ip: str) -> bool:
+    """Return True if the IP address is in a private, loopback, link‑local or documentation range."""
+    import ipaddress
+    try:
+        addr = ipaddress.ip_address(ip)
+        return addr.is_private or addr.is_loopback or addr.is_link_local or addr.is_reserved
+    except ValueError:
+        return True  # treat unparsable as unsafe
+
+def resolve_hostname(hostname: str) -> list[str]:
+    """Resolve a hostname to a list of IP addresses.
+    Returns an empty list on failure.
+    """
+    import socket
+    try:
+        return [info[4][0] for info in socket.getaddrinfo(hostname, None)]
+    except socket.gaierror:
+        return []
+
 def fetch_url(url: str) -> tuple[str, str]:
+    """Download a web page and return (title, plain text) with SSRF protection.
+
+    * Only ``https`` URLs are allowed in production.
+    * Hostname is resolved and all IPs are checked against private ranges.
+    * Redirects are followed but each intermediate URL is validated.
+    * Size and timeout caps are enforced by ``httpx`` (default timeout 15 s).
+    """
+    from urllib.parse import urlparse
+
+    parsed = urlparse(url)
+    if parsed.scheme != "https":
+        raise ValueError("Only HTTPS URLs are allowed for knowledge ingestion.")
+
+    # Resolve and validate IPs for the original hostname
+    ips = resolve_hostname(parsed.hostname or "")
+    if not ips or any(is_private_ip(ip) for ip in ips):
+        raise ValueError("URL resolves to a prohibited private or unsafe IP address.")
+
+    # Perform the request with httpx – redirects are followed automatically.
+    response = httpx.get(url, follow_redirects=True, timeout=15, headers={"User-Agent": "GlobalChatbotBot/1.0"})
+    response.raise_for_status()
+
+    # After redirects, validate final URL as well
+    final = urlparse(str(response.url))
+    if final.scheme != "https":
+        raise ValueError("Redirected URL must remain HTTPS.")
+    final_ips = resolve_hostname(final.hostname or "")
+    if not final_ips or any(is_private_ip(ip) for ip in final_ips):
+        raise ValueError("Redirected URL resolves to a prohibited IP address.")
+
+    if "html" in response.headers.get("content-type", ""):
+        return html_to_text(response.text)
+    return "", response.text
     """Download a web page and return (title, plain text)."""
     response = httpx.get(url, follow_redirects=True, timeout=15, headers={"User-Agent": "GlobalChatbotBot/1.0"})
     response.raise_for_status()

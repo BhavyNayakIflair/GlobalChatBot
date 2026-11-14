@@ -76,6 +76,32 @@ class Settings(BaseSettings):
             return "mock"
         return self.default_llm_provider
 
+    def validate_production_settings(self) -> None:
+        """Raise RuntimeError if running in production with insecure defaults.
+
+        Checks:
+        * DEBUG must be False
+        * secret_key must not be the placeholder
+        * database_url must not contain the default password 'change_me'
+        """
+        if self.app_env != "development":
+            insecure = []
+            if self.debug:
+                insecure.append("debug=True")
+            if "replace_with_a_secure_random_secret" in self.secret_key:
+                insecure.append("default secret_key")
+            if "change_me" in self.database_url:
+                insecure.append("default DB credentials")
+            if insecure:
+                raise RuntimeError(
+                    f"Insecure configuration for production: {', '.join(insecure)}. "
+                    "Set proper values before starting."
+                )
+        """Effective provider: falls back to the offline mock when no API key is set."""
+        if self.default_llm_provider == "openai" and not self.openai_api_key:
+            return "mock"
+        return self.default_llm_provider
+
 
 @lru_cache
 def get_settings() -> Settings:
