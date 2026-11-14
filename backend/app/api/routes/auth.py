@@ -1,9 +1,19 @@
-from collections import defaultdict
 import time
+from collections import defaultdict
+
+from fastapi import APIRouter, HTTPException, status
+from sqlalchemy import select
+
+from app.api.deps import CurrentUser, DB
+from app.core.config import settings
+from app.core.security import create_access_token, hash_password, verify_password
+from app.models import Tenant, User
+from app.schemas import LoginRequest, RegisterRequest, TokenResponse, UserOut
 
 # Simple in‑memory login throttling store: {key -> [timestamps]}
 # key is "ip" or "email" (we track per‑email)
 _login_attempts: defaultdict[str, list[float]] = defaultdict(list)
+
 
 def _throttle_allowed(key: str) -> bool:
     """Return True if the number of recent attempts is below the limit.
@@ -11,23 +21,18 @@ def _throttle_allowed(key: str) -> bool:
     """
     now = time.time()
     attempts = _login_attempts[key]
-    # discard old attempts
     window = settings.login_attempt_window
     attempts = [t for t in attempts if now - t < window]
     _login_attempts[key] = attempts
     return len(attempts) < settings.login_attempts_limit
 
+
 def _record_attempt(key: str) -> None:
     _login_attempts[key].append(time.time())
 
-from sqlalchemy import select
-
-from app.api.deps import DB, CurrentUser
-from app.core.security import create_access_token, hash_password, verify_password
-from app.models import Tenant, User
-from app.schemas import LoginRequest, RegisterRequest, TokenResponse, UserOut
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+
 
 
 @router.post("/register", response_model=TokenResponse, status_code=201)

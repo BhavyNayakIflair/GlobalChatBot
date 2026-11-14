@@ -75,8 +75,19 @@ class RedisRateLimiter:
             fallback = InMemoryRateLimiter(self.limit, self.window)
             return fallback.allow(key)
 
+    def reset(self) -> None:
+        try:
+            for key in self.redis.scan_iter(f"{self.prefix}:*"):
+                self.redis.delete(key)
+        except Exception:
+            pass
+
+
+RateLimiter = InMemoryRateLimiter
+
 # Export a singleton ``limiter`` based on config
 if getattr(settings, "redis_url", None):
     limiter = RedisRateLimiter(settings.rate_limit_per_minute)
 else:
     limiter = InMemoryRateLimiter(settings.rate_limit_per_minute)
+
