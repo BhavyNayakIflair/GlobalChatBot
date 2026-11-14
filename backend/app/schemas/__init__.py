@@ -177,6 +177,25 @@ class IntegrationOut(ORMModel):
     created_at: datetime
 
 
+# ---------- Jobs ----------
+class JobOut(ORMModel):
+    id: str
+    tenant_id: str | None = None
+    chatbot_id: str | None = None
+    job_type: str
+    status: str
+    progress: int
+    payload: dict[str, Any] = {}
+    result: dict[str, Any] = {}
+    retries: int = 0
+    max_retries: int = 3
+    error_message: str | None = None
+    created_at: datetime
+    updated_at: datetime
+    completed_at: datetime | None = None
+
+
+
 # ---------- Public widget ----------
 class WidgetConfig(BaseModel):
     name: str

@@ -4,6 +4,7 @@ from app.models.base import Base
 from app.models.chatbot import Chatbot
 from app.models.conversation import Conversation, Lead, Message
 from app.models.integration import Integration
+from app.models.job import Job
 from app.models.knowledge import KnowledgeChunk, KnowledgeDocument
 from app.models.tenant import Tenant, User
 
@@ -12,6 +13,7 @@ __all__ = [
     "Chatbot",
     "Conversation",
     "Integration",
+    "Job",
     "KnowledgeChunk",
     "KnowledgeDocument",
     "Lead",
@@ -19,3 +21,4 @@ __all__ = [
     "Tenant",
     "User",
 ]
+
