@@ -117,7 +117,7 @@ def conversation_history(public_key: str, conversation_id: str, visitor_id: str,
 
 
 @router.post("/chatbots/{public_key}/chat", response_model=ChatResponse)
-def chat(public_key: str, body: ChatRequest, request: Request, db: DB):
+async def chat(public_key: str, body: ChatRequest, request: Request, db: DB):
     """Non-streaming chat, handy for server-to-server integrations and simple clients."""
     chatbot = load_public_chatbot(db, public_key, request)
     token = request.headers.get("X-Widget-Token")
@@ -129,7 +129,7 @@ def chat(public_key: str, body: ChatRequest, request: Request, db: DB):
     text = _check_message(body, request, session_token=token)
     conversation = _get_or_create_conversation(db, chatbot, body, request)
     reply, done = "", {}
-    for event in ChatEngine(db, chatbot, conversation).stream_reply(text):
+    async for event in ChatEngine(db, chatbot, conversation).astream_reply(text):
         if event["type"] == "delta":
             reply += event["text"]
         elif event["type"] == "done":
@@ -140,7 +140,7 @@ def chat(public_key: str, body: ChatRequest, request: Request, db: DB):
 
 
 @router.post("/chatbots/{public_key}/chat/stream")
-def chat_stream(public_key: str, body: ChatRequest, request: Request, db: DB):
+async def chat_stream(public_key: str, body: ChatRequest, request: Request, db: DB):
     """Server-Sent Events stream used by the website widget."""
     chatbot = load_public_chatbot(db, public_key, request)
     token = request.headers.get("X-Widget-Token")
@@ -153,13 +153,13 @@ def chat_stream(public_key: str, body: ChatRequest, request: Request, db: DB):
     conversation = _get_or_create_conversation(db, chatbot, body, request)
     chatbot_id, conversation_id = chatbot.id, conversation.id
 
-    def events():
+    async def events():
         # Own session: the request-scoped one may be closed before the stream finishes.
         with SessionLocal() as session:
             bot = session.get(Chatbot, chatbot_id)
             conv = session.get(Conversation, conversation_id)
             yield _sse({"type": "start", "conversation_id": conversation_id})
-            for event in ChatEngine(session, bot, conv).stream_reply(text):
+            async for event in ChatEngine(session, bot, conv).astream_reply(text):
                 yield _sse(event)
 
     return StreamingResponse(
@@ -167,6 +167,7 @@ def chat_stream(public_key: str, body: ChatRequest, request: Request, db: DB):
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
 
 
 
