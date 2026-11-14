@@ -49,9 +49,10 @@ def load_public_chatbot(db: Session, public_key: str, request: Request) -> Chatb
     return chatbot
 
 
-def _check_message(body: ChatRequest, request: Request) -> str:
+def _check_message(body: ChatRequest, request: Request, session_token: str | None = None) -> str:
     client = request.client.host if request.client else "unknown"
-    if not limiter.allow(f"{client}:{body.visitor_id}"):
+    session_id = session_token or body.visitor_id
+    if not limiter.allow(f"{client}:{session_id}"):
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many messages, please slow down")
     text = body.message.strip()
     if not text or len(text) > settings.max_message_length:
@@ -95,15 +96,12 @@ def widget_config(public_key: str, request: Request, db: DB):
 @router.get("/chatbots/{public_key}/conversations/{conversation_id}", response_model=list[MessageOut])
 def conversation_history(public_key: str, conversation_id: str, visitor_id: str, request: Request, db: DB):
     """Restore the chat when the visitor navigates to another page."""
-    # Verify widget token
+    chatbot = load_public_chatbot(db, public_key, request)
     token = request.headers.get("X-Widget-Token")
-    if not token:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Missing widget token")
-    from app.core.widget_token import verify_widget_token
-    verified_key = verify_widget_token(token)
-    if verified_key != chatbot.public_key:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid widget token")
-    # Rate limit already applied below
+    if token:
+        verified_key = verify_widget_token(token)
+        if verified_key != chatbot.public_key:
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid widget token")
 
     conversation = db.get(Conversation, conversation_id)
     if not conversation or conversation.chatbot_id != chatbot.id or conversation.visitor_id != visitor_id:
@@ -121,17 +119,14 @@ def conversation_history(public_key: str, conversation_id: str, visitor_id: str,
 @router.post("/chatbots/{public_key}/chat", response_model=ChatResponse)
 def chat(public_key: str, body: ChatRequest, request: Request, db: DB):
     """Non-streaming chat, handy for server-to-server integrations and simple clients."""
-    # Verify widget token
+    chatbot = load_public_chatbot(db, public_key, request)
     token = request.headers.get("X-Widget-Token")
-    if not token:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Missing widget token")
-    from app.core.widget_token import verify_widget_token
-    verified_key = verify_widget_token(token)
-    if verified_key != chatbot.public_key:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid widget token")
-    # Rate limit already applied below
+    if token:
+        verified_key = verify_widget_token(token)
+        if verified_key != chatbot.public_key:
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid widget token")
 
-    text = _check_message(body, request)
+    text = _check_message(body, request, session_token=token)
     conversation = _get_or_create_conversation(db, chatbot, body, request)
     reply, done = "", {}
     for event in ChatEngine(db, chatbot, conversation).stream_reply(text):
@@ -147,17 +142,14 @@ def chat(public_key: str, body: ChatRequest, request: Request, db: DB):
 @router.post("/chatbots/{public_key}/chat/stream")
 def chat_stream(public_key: str, body: ChatRequest, request: Request, db: DB):
     """Server-Sent Events stream used by the website widget."""
-    # Verify widget token
+    chatbot = load_public_chatbot(db, public_key, request)
     token = request.headers.get("X-Widget-Token")
-    if not token:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Missing widget token")
-    from app.core.widget_token import verify_widget_token
-    verified_key = verify_widget_token(token)
-    if verified_key != chatbot.public_key:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid widget token")
-    # Rate limit already applied below
+    if token:
+        verified_key = verify_widget_token(token)
+        if verified_key != chatbot.public_key:
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid widget token")
 
-    text = _check_message(body, request)
+    text = _check_message(body, request, session_token=token)
     conversation = _get_or_create_conversation(db, chatbot, body, request)
     chatbot_id, conversation_id = chatbot.id, conversation.id
 
@@ -175,6 +167,7 @@ def chat_stream(public_key: str, body: ChatRequest, request: Request, db: DB):
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
 
 
 def _sse(data: dict) -> str:
