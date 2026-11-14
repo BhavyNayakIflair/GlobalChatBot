@@ -36,7 +36,22 @@ else:
     logger.warning("Widget bundle not found at %s. Run `npm run build` in frontend/widget.", WIDGET_DIST)
 
 # After logging LLM provider
+# After logging LLM provider
 logger.info("LLM provider: %s (model %s)", resolve_provider_name(None), settings.default_llm_model)
+
+# Validate production settings (will raise if insecure defaults are used)
+settings.validate_production_settings()
+
+# Apply admin‑only CORS if origins are configured
+if settings.admin_cors_origins:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.admin_cors_origins,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+        allow_headers=["*"],
+        allow_credentials=True,
+    )
+
 
 # Validate production settings (will raise if insecure defaults are used)
 settings.validate_production_settings()

@@ -48,7 +48,7 @@ class ChatbotBase(BaseModel):
     max_tokens: int = Field(default=600, ge=50, le=8000)
     enabled_tools: list[str] = []
     allowed_domains: list[str] = []
-    theme: dict[str, Any] = {}
+    widget_token: str = {}
 
 
 class ChatbotCreate(ChatbotBase):
@@ -67,7 +67,7 @@ class ChatbotUpdate(BaseModel):
     max_tokens: int | None = Field(default=None, ge=50, le=8000)
     enabled_tools: list[str] | None = None
     allowed_domains: list[str] | None = None
-    theme: dict[str, Any] | None = None
+    widget_token: str | None = None
 
 
 class ChatbotOut(ORMModel):
@@ -84,7 +84,7 @@ class ChatbotOut(ORMModel):
     max_tokens: int
     enabled_tools: list[str]
     allowed_domains: list[str]
-    theme: dict[str, Any]
+    widget_token: str
     created_at: datetime
     updated_at: datetime
 
@@ -181,7 +181,7 @@ class WidgetConfig(BaseModel):
     name: str
     welcome_message: str
     suggested_questions: list[str]
-    theme: dict[str, Any]
+    widget_token: str
 
 
 class ChatRequest(BaseModel):

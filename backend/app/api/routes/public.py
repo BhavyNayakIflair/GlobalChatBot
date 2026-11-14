@@ -11,6 +11,10 @@ from sqlalchemy.orm import Session
 from app.ai.engine import ChatEngine
 from app.api.deps import DB
 from app.core.config import settings
+from app.core.widget_token import generate_widget_token, verify_widget_token
+
+# ... (keep existing imports above)
+
 from app.core.database import SessionLocal
 from app.core.rate_limit import RateLimiter
 from app.models import Chatbot, Conversation, Message
@@ -75,19 +79,32 @@ def _get_or_create_conversation(db: Session, chatbot: Chatbot, body: ChatRequest
 
 @router.get("/chatbots/{public_key}/config", response_model=WidgetConfig)
 def widget_config(public_key: str, request: Request, db: DB):
+    # Load chatbot first
     chatbot = load_public_chatbot(db, public_key, request)
+    # Generate a short‑lived signed token for the widget
+    token = generate_widget_token(chatbot.public_key)
     return WidgetConfig(
         name=chatbot.name,
         welcome_message=chatbot.welcome_message,
         suggested_questions=chatbot.suggested_questions or [],
         theme=chatbot.theme or {},
+        widget_token=token,
     )
 
 
 @router.get("/chatbots/{public_key}/conversations/{conversation_id}", response_model=list[MessageOut])
 def conversation_history(public_key: str, conversation_id: str, visitor_id: str, request: Request, db: DB):
     """Restore the chat when the visitor navigates to another page."""
-    chatbot = load_public_chatbot(db, public_key, request)
+    # Verify widget token
+    token = request.headers.get("X-Widget-Token")
+    if not token:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Missing widget token")
+    from app.core.widget_token import verify_widget_token
+    verified_key = verify_widget_token(token)
+    if verified_key != chatbot.public_key:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid widget token")
+    # Rate limit already applied below
+
     conversation = db.get(Conversation, conversation_id)
     if not conversation or conversation.chatbot_id != chatbot.id or conversation.visitor_id != visitor_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Conversation not found")
@@ -104,7 +121,16 @@ def conversation_history(public_key: str, conversation_id: str, visitor_id: str,
 @router.post("/chatbots/{public_key}/chat", response_model=ChatResponse)
 def chat(public_key: str, body: ChatRequest, request: Request, db: DB):
     """Non-streaming chat, handy for server-to-server integrations and simple clients."""
-    chatbot = load_public_chatbot(db, public_key, request)
+    # Verify widget token
+    token = request.headers.get("X-Widget-Token")
+    if not token:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Missing widget token")
+    from app.core.widget_token import verify_widget_token
+    verified_key = verify_widget_token(token)
+    if verified_key != chatbot.public_key:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid widget token")
+    # Rate limit already applied below
+
     text = _check_message(body, request)
     conversation = _get_or_create_conversation(db, chatbot, body, request)
     reply, done = "", {}
@@ -121,7 +147,16 @@ def chat(public_key: str, body: ChatRequest, request: Request, db: DB):
 @router.post("/chatbots/{public_key}/chat/stream")
 def chat_stream(public_key: str, body: ChatRequest, request: Request, db: DB):
     """Server-Sent Events stream used by the website widget."""
-    chatbot = load_public_chatbot(db, public_key, request)
+    # Verify widget token
+    token = request.headers.get("X-Widget-Token")
+    if not token:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Missing widget token")
+    from app.core.widget_token import verify_widget_token
+    verified_key = verify_widget_token(token)
+    if verified_key != chatbot.public_key:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid widget token")
+    # Rate limit already applied below
+
     text = _check_message(body, request)
     conversation = _get_or_create_conversation(db, chatbot, body, request)
     chatbot_id, conversation_id = chatbot.id, conversation.id

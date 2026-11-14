@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     app_name: str = "Global Chatbot Platform"
     app_env: str = "development"
     debug: bool = True
+    admin_cors_origins: list[str] = []  # e.g. ["https://admin.mycompany.com"]
 
     database_url: str = "postgresql+psycopg://chatbot_user:change_me@localhost:5432/chatbot_db"
 
