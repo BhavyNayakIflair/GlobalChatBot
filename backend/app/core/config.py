@@ -1,15 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import field_validator, Field
-
-    # NVIDIA NIM exposes an OpenAI-compatible chat API. Keep this credential
-    # server-side; it is never returned by the admin API.
-    nvidia_api_key: str = Field(default="", env="NVIDIA_API_KEY")
-    nvidia_base_url: str | None = Field(default="https://integrate.api.nvidia.com/v1", env="NVIDIA_BASE_URL")
-    nvidia_model: str = Field(default="nvidia/nemotron-3-super-120b-a12b", env="NVIDIA_MODEL")
-    nvidia_parse_model: str = Field(default="nvidia/nemotron-3.5-parse", env="NVIDIA_PARSE_MODEL")
-    nvidia_rerank_model: str = Field(default="nvidia/nemotron-3.5-rerank-8b", env="NVIDIA_RERANK_MODEL")
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -143,10 +135,6 @@ class Settings(BaseSettings):
                     f"Insecure configuration for production: {', '.join(insecure)}. "
                     "Set proper values before starting."
                 )
-        """Effective provider: falls back to the offline mock when no API key is set."""
-        if self.default_llm_provider == "openai" and not self.openai_api_key:
-            return "mock"
-        return self.default_llm_provider
 
 
 @lru_cache
