@@ -1,0 +1,16 @@
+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
+
+
+
+ID
+2ab818ed-3d9d-4d35-9058-c50aaff18e37
+Name
+NVIDIABuild-Autogen-12
+Expiration
+05/16/2027
+
+
+NVIDIA
+nemotron-3.5-rerank-8b
+Free Endpoint
+8B multimodal reranking model that scores how relevant a text or document-image passage is to a query.

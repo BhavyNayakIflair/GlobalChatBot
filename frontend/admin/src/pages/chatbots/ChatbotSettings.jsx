@@ -149,13 +149,19 @@ function GeneralTab({ bot, onSaved }) {
         <Field label="Provider" hint={`Platform default: ${options?.default_provider ?? '…'}`}>
           <select value={form.llm_provider} onChange={set('llm_provider')}>
             <option value="">Platform default</option>
-            {options?.providers.map((p) => (
-              <option key={p}>{p}</option>
+            {options?.provider_details?.map((p) => (
+              <option key={p.name} value={p.name} disabled={!p.configured && p.name !== 'mock'}>
+                {p.label}{!p.configured && p.name !== 'mock' ? ' (not configured)' : ''}
+              </option>
             ))}
           </select>
         </Field>
-        <Field label="Model" hint={`Platform default: ${options?.default_model ?? '…'}`}>
-          <input placeholder={options?.default_model} value={form.llm_model} onChange={set('llm_model')} />
+        <Field label="Model" hint={`Provider default: ${options?.provider_details?.find((p) => p.name === form.llm_provider)?.model || options?.default_model || '…'}`}>
+          <input
+            placeholder={options?.provider_details?.find((p) => p.name === form.llm_provider)?.model || options?.default_model}
+            value={form.llm_model}
+            onChange={set('llm_model')}
+          />
         </Field>
         <Field label="Temperature" hint="0 = precise, 1 = creative">
           <input type="number" min="0" max="2" step="0.1" value={form.temperature} onChange={set('temperature')} />

@@ -3,6 +3,7 @@ from app.ai.providers.base import LLMProvider, StreamEvent, ToolCall
 from app.ai.providers.fallback_provider import FallbackChainProvider
 from app.ai.providers.gemini_provider import GeminiProvider
 from app.ai.providers.mock_provider import MockProvider
+from app.ai.providers.nvidia_provider import NVIDIAProvider
 from app.ai.providers.openai_provider import OpenAIProvider
 from app.core.config import settings
 
@@ -10,7 +11,21 @@ PROVIDERS: dict[str, type[LLMProvider]] = {
     "openai": OpenAIProvider,
     "anthropic": AnthropicProvider,
     "gemini": GeminiProvider,
+    "nvidia": NVIDIAProvider,
     "mock": MockProvider,
+}
+
+PROVIDER_METADATA = {
+    "openai": {"label": "OpenAI", "model": "gpt-4o-mini", "configured_by": "OPENAI_API_KEY"},
+    "anthropic": {"label": "Anthropic", "model": settings.anthropic_model, "configured_by": "ANTHROPIC_API_KEY"},
+    "gemini": {"label": "Google Gemini", "model": settings.gemini_model, "configured_by": "GEMINI_API_KEY"},
+    "nvidia": {
+        "label": "NVIDIA NIM",
+        "model": settings.nvidia_model,
+        "configured_by": "NVIDIA_API_KEY",
+        "base_url": settings.nvidia_base_url,
+    },
+    "mock": {"label": "Offline mock", "model": "mock", "configured_by": None},
 }
 
 
@@ -22,6 +37,8 @@ def provider_has_key(name: str) -> bool:
         return bool(settings.anthropic_api_key)
     if name == "gemini":
         return bool(settings.gemini_api_key)
+    if name == "nvidia":
+        return bool(settings.nvidia_api_key)
     if name == "mock":
         return True
     return False
@@ -43,7 +60,7 @@ def get_provider(requested: str | None = None, enable_fallback: bool = True) -> 
 
     # Build active fallback chain: primary -> other available providers -> mock
     chain: list[LLMProvider] = []
-    candidates = [primary_name, "openai", "anthropic", "gemini"]
+    candidates = [primary_name, "openai", "anthropic", "gemini", "nvidia"]
     seen = set()
 
     for cand in candidates:
@@ -67,6 +84,8 @@ __all__ = [
     "LLMProvider",
     "MockProvider",
     "OpenAIProvider",
+    "NVIDIAProvider",
+    "PROVIDER_METADATA",
     "PROVIDERS",
     "StreamEvent",
     "ToolCall",

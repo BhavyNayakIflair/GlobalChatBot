@@ -1,11 +1,27 @@
 from functools import lru_cache
+from pathlib import Path
 
-from pydantic import field_validator
+from pydantic import field_validator, Field
+
+    # NVIDIA NIM exposes an OpenAI-compatible chat API. Keep this credential
+    # server-side; it is never returned by the admin API.
+    nvidia_api_key: str = Field(default="", env="NVIDIA_API_KEY")
+    nvidia_base_url: str | None = Field(default="https://integrate.api.nvidia.com/v1", env="NVIDIA_BASE_URL")
+    nvidia_model: str = Field(default="nvidia/nemotron-3-super-120b-a12b", env="NVIDIA_MODEL")
+    nvidia_parse_model: str = Field(default="nvidia/nemotron-3.5-parse", env="NVIDIA_PARSE_MODEL")
+    nvidia_rerank_model: str = Field(default="nvidia/nemotron-3.5-rerank-8b", env="NVIDIA_RERANK_MODEL")
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    # Resolve the backend environment file from the project layout rather than
+    # the process working directory. This keeps `backend/.env` loaded when the
+    # API is started from the repository root, VS Code, Docker, or `backend/`.
+    model_config = SettingsConfigDict(
+        env_file=Path(__file__).resolve().parents[2] / ".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
 
     app_name: str = "Global Chatbot Platform"
     app_env: str = "development"
@@ -22,6 +38,14 @@ class Settings(BaseSettings):
     default_llm_model: str = "gpt-4o-mini"
     openai_api_key: str = ""
     openai_base_url: str | None = None
+
+    # NVIDIA NIM exposes an OpenAI-compatible chat API. Keep this credential
+    # server-side; it is never returned by the admin API.
+    nvidia_api_key: str = ""
+    nvidia_base_url: str | None = "https://integrate.api.nvidia.com/v1"
+    nvidia_model: str = "nvidia/nemotron-3-super-120b-a12b"
+    nvidia_parse_model: str = "nvidia/nemotron-3.5-parse"
+    nvidia_rerank_model: str = "nvidia/nemotron-3.5-rerank-8b"
 
     anthropic_api_key: str = ""
     anthropic_base_url: str | None = None
@@ -82,7 +106,9 @@ class Settings(BaseSettings):
             return cls.model_fields[info.field_name].default
         return value
 
-    @field_validator("openai_base_url", "embedding_base_url", "anthropic_base_url", "gemini_base_url", mode="before")
+    @field_validator(
+        "openai_base_url", "nvidia_base_url", "embedding_base_url", "anthropic_base_url", "gemini_base_url", mode="before"
+    )
     @classmethod
     def _empty_to_none(cls, value):
         return value or None
@@ -91,6 +117,8 @@ class Settings(BaseSettings):
     def llm_provider(self) -> str:
         """Effective provider: falls back to the offline mock when no API key is set."""
         if self.default_llm_provider == "openai" and not self.openai_api_key:
+            return "mock"
+        if self.default_llm_provider == "nvidia" and not self.nvidia_api_key:
             return "mock"
         return self.default_llm_provider
 

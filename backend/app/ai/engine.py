@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.ai.knowledge import get_retriever
-from app.ai.providers import get_provider, resolve_provider_name
+from app.ai.providers import PROVIDER_METADATA, get_provider, resolve_provider_name
 from app.ai.providers.mock_provider import KNOWLEDGE_HEADER
 from app.ai.tools import ToolContext, tools_for
 from app.core.config import settings
@@ -119,7 +119,8 @@ class ChatEngine:
         system, sources = self._system_messages(user_text, history)
         messages = system + history
         specs = [t.spec() for t in self.tools.values()] or None
-        model = self.chatbot.llm_model or settings.default_llm_model
+        provider_name = resolve_provider_name(self.chatbot.llm_provider)
+        model = self.chatbot.llm_model or PROVIDER_METADATA.get(provider_name, {}).get("model", settings.default_llm_model)
 
         reply = ""
         tools_used: list[dict] = []
@@ -174,7 +175,7 @@ class ChatEngine:
             role="assistant",
             content=reply.strip(),
             meta={
-                "provider": resolve_provider_name(self.chatbot.llm_provider),
+                "provider": provider_name,
                 "model": model,
                 "sources": sources,
                 "tools": tools_used,
@@ -189,7 +190,7 @@ class ChatEngine:
                 tenant_id=self.chatbot.tenant_id,
                 chatbot_id=self.chatbot.id,
                 conversation_id=self.conversation.id,
-                provider=resolve_provider_name(self.chatbot.llm_provider),
+                provider=provider_name,
                 model=model,
                 prompt_text=user_text,
                 reply_text=reply.strip(),
@@ -211,7 +212,8 @@ class ChatEngine:
         system, sources = self._system_messages(user_text, history)
         messages = system + history
         specs = [t.spec() for t in self.tools.values()] or None
-        model = self.chatbot.llm_model or settings.default_llm_model
+        provider_name = resolve_provider_name(self.chatbot.llm_provider)
+        model = self.chatbot.llm_model or PROVIDER_METADATA.get(provider_name, {}).get("model", settings.default_llm_model)
 
         reply = ""
         tools_used: list[dict] = []
@@ -265,7 +267,7 @@ class ChatEngine:
             role="assistant",
             content=reply.strip(),
             meta={
-                "provider": resolve_provider_name(self.chatbot.llm_provider),
+                "provider": provider_name,
                 "model": model,
                 "sources": sources,
                 "tools": tools_used,
@@ -280,12 +282,11 @@ class ChatEngine:
                 tenant_id=self.chatbot.tenant_id,
                 chatbot_id=self.chatbot.id,
                 conversation_id=self.conversation.id,
-                provider=resolve_provider_name(self.chatbot.llm_provider),
+                provider=provider_name,
                 model=model,
                 prompt_text=user_text,
                 reply_text=reply.strip(),
             )
 
         yield {"type": "done", "message_id": message.id, "sources": sources}
-
 

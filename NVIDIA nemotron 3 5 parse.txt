@@ -1,0 +1,29 @@
+NVIDIA
+nemotron-3.5-parse
+
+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
+
+
+
+Nemotron 3.5 Parse
+Description
+Nemotron 3.5 Parse is a document image parser that produces structured, machine-readable text with semantic layout classes, bounding boxes, and reading order. It combines a C-RADIOv4-SO400M vision encoder with a 10-layer mBART decoder that consumes the visual sequence as a causal prefix. The release uses dynamic rectangular NaViT preprocessing, content-normalized coordinates, grouped-query self-attention (16 query heads and 8 key/value heads), a 72,505-token multilingual tokenizer, and chart-aware output through the <class_Chart> token. It is intended for document understanding, information retrieval, data extraction, and multimodal data-curation workflows.
+
+Nemotron 3.5 Parse was developed by NVIDIA as a part of Nemotron.
+
+This model is ready for commercial or non-commercial use.
+
+License and Terms of Use:
+GOVERNING TERMS: Use of this trial service is governed by the NVIDIA API Trial Terms of Service. Use of the model is governed by the OpenMDW License Agreement, version 1.1.
+
+Model and Tokenizer Terms: Your use of this model is governed by the OpenMDW License Agreement, version 1.1. Use of the tokenizer included in this model is governed by the CC-BY-4.0 license. See third-party notices for separately installed dependencies.
+
+Deployment Geography:
+Global
+
+Use Case:
+Use Case: Nemotron 3.5 Parse is designed for developers and teams building document intelligence, retrieval-augmented generation (RAG), curator, extractor, and agentic AI applications. It can convert scanned or rendered PDFs, presentation slides, forms, reports, tables, and mixed-content document pages into structured outputs for downstream indexing, retrieval, analytics, model training-data creation, and human-in-the-loop review.
+
+Release Date:
+Build.NVIDIA.com: 10/20/2026 via link
+Hugging Face: 10/20/2026 via link

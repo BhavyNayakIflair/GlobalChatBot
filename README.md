@@ -14,7 +14,7 @@ Start each new chatbot project from here and extend it instead of starting over.
           ┌──────────────────────────── FastAPI backend ─────────────────────────────┐
           │ ChatEngine: system prompt + knowledge retrieval + history → LLM provider │
           │             → tool calls (lead capture, booking, handoff, custom APIs)   │
-          │ Providers: OpenAI / any OpenAI-compatible API / offline mock             │
+          │ Providers: OpenAI / NVIDIA NIM / Anthropic / Gemini / offline mock       │
           │ Integrations: email · CRM webhook · booking link · custom HTTP API       │
           └──────────────────────────────────┬───────────────────────────────────────┘
                                              ▼
@@ -48,10 +48,16 @@ Requirements: Python 3.12, Node 20+, PostgreSQL with the **pgvector** extension 
 cd backend
 python3 -m venv venv && source venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env            # set DATABASE_URL, SECRET_KEY, and OPENAI_API_KEY (optional)
+cp .env.example .env            # set DATABASE_URL, SECRET_KEY, and provider keys (optional)
 alembic upgrade head            # create tables + enable pgvector
 python -m scripts.seed          # demo login + demo chatbot (prints the demo page URL)
 uvicorn app.main:app --reload   # http://localhost:8000  (API docs: /docs)
+
+# NVIDIA NIM (optional): put the key from your NVIDIA text file in backend/.env.
+# The parser and reranker models listed there are document/retrieval models, not
+# chat models; set NVIDIA_MODEL to an NVIDIA chat model available to that key.
+# NVIDIA_API_KEY=...
+# NVIDIA_MODEL=nvidia/nemotron-3-super-120b-a12b
 
 # 2. Widget bundle (the API serves it at /widget/chatbot-widget.js)
 cd ../frontend/widget
@@ -107,7 +113,7 @@ backend/
       engine.py              ChatEngine: prompt → retrieval → LLM stream → tool loop → persist
       knowledge.py           chunking, URL/HTML extraction, retrievers (BM25, pgvector, hybrid)
       embeddings.py          Embedder interface, OpenAI(-compatible), offline hash embedder
-      providers/             LLMProvider interface, OpenAI(-compatible), Mock
+      providers/             LLMProvider interface, OpenAI-compatible, NVIDIA, Mock
       tools/                 Tool base + registry; lead_capture, booking, email (handoff), custom_api
     integrations/            catalogue (INTEGRATION_TYPES) + email / crm / booking / custom_api clients
     services/notifications.py  lead → CRM webhook / email fan-out
@@ -124,7 +130,7 @@ frontend/
 
 | You need… | Do this |
 |---|---|
-| A new LLM (Anthropic, Gemini, Azure…) | Implement `LLMProvider.stream()` in `app/ai/providers/`, add it to `PROVIDERS`. OpenAI-compatible servers only need `OPENAI_BASE_URL`. |
+| A new LLM (Anthropic, Gemini, Azure…) | Implement `LLMProvider.stream()` in `app/ai/providers/`, add it to `PROVIDERS` and `PROVIDER_METADATA`. OpenAI-compatible servers can reuse the shared adapter with provider-specific settings. |
 | A new bot action | Subclass `Tool` in `app/ai/tools/`, decorate with `@register`, import it in `tools/__init__.py`. It appears in the dashboard automatically. Set `requires_integration` if it needs config. |
 | A one-off client API (order status, stock…) | No code: dashboard → Integrations → **Custom API tool**. |
 | A new integration type | Add an entry to `INTEGRATION_TYPES` (fields render as a form automatically) and its client module under `app/integrations/`. |

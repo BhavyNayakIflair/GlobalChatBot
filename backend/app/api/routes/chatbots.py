@@ -1,7 +1,7 @@
 from fastapi import APIRouter
 from sqlalchemy import select
 
-from app.ai.providers import PROVIDERS, resolve_provider_name
+from app.ai.providers import PROVIDER_METADATA, PROVIDERS, provider_has_key, resolve_provider_name
 from app.ai.tools import builtin_tools
 from app.api.deps import DB, CurrentUser, OwnedChatbot
 from app.core.config import settings
@@ -45,9 +45,19 @@ def create_chatbot(body: ChatbotCreate, db: DB, user: CurrentUser):
 def chatbot_options(user: CurrentUser):
     """Choices for the admin UI: providers, tools and the platform defaults."""
     return {
+        # Keep `providers` as names for API compatibility; richer metadata is
+        # available in `provider_details` for selector UIs.
         "providers": list(PROVIDERS),
+        "provider_details": [
+            {
+                "name": name,
+                **PROVIDER_METADATA.get(name, {"label": name}),
+                "configured": provider_has_key(name),
+            }
+            for name in PROVIDERS
+        ],
         "default_provider": resolve_provider_name(None),
-        "default_model": settings.default_llm_model,
+        "default_model": PROVIDER_METADATA.get(resolve_provider_name(None), {}).get("model", settings.default_llm_model),
         "tools": [
             {
                 "name": t.name,
