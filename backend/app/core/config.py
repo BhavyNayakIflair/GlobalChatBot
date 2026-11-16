@@ -12,7 +12,7 @@ class Settings(BaseSettings):
     debug: bool = True
     admin_cors_origins: list[str] = []  # e.g. ["https://admin.mycompany.com"]
 
-    database_url: str = "postgresql+psycopg://chatbot_user:change_me@localhost:5432/chatbot_db"
+    database_url: str = "postgresql+psycopg://chatbot_user:change_me@localhost:5434/chatbot_db"
 
     secret_key: str = "replace_with_a_secure_random_secret"
     access_token_expire_minutes: int = 60 * 24
