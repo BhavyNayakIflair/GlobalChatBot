@@ -195,6 +195,22 @@ class JobOut(ORMModel):
     completed_at: datetime | None = None
 
 
+# ---------- Usage & Quotas ----------
+class UsageLogOut(ORMModel):
+    id: str
+    tenant_id: str
+    chatbot_id: str
+    conversation_id: str | None = None
+    provider: str
+    model: str
+    prompt_tokens: int
+    completion_tokens: int
+    total_tokens: int
+    cost_usd: float
+    created_at: datetime
+
+
+
 
 # ---------- Public widget ----------
 class WidgetConfig(BaseModel):

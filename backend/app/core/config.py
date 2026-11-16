@@ -17,12 +17,29 @@ class Settings(BaseSettings):
     secret_key: str = "replace_with_a_secure_random_secret"
     access_token_expire_minutes: int = 60 * 24
 
-    # LLM. Provider "openai" works with any OpenAI-compatible API via OPENAI_BASE_URL.
-    # Provider "mock" is an offline rule-based bot used for development and tests.
+    # LLM Providers
     default_llm_provider: str = "openai"
     default_llm_model: str = "gpt-4o-mini"
     openai_api_key: str = ""
     openai_base_url: str | None = None
+
+    anthropic_api_key: str = ""
+    anthropic_base_url: str | None = None
+    anthropic_model: str = "claude-3-5-sonnet-20241022"
+
+    gemini_api_key: str = ""
+    gemini_base_url: str | None = None
+    gemini_model: str = "gemini-1.5-flash"
+
+    enable_provider_fallback: bool = True
+    redis_url: str | None = "redis://localhost:6379/0"
+
+    # Database connection pool settings
+    db_pool_size: int = 20
+    db_max_overflow: int = 10
+    db_pool_timeout: int = 30
+    db_pool_recycle: int = 1800
+
 
     # Embeddings for semantic search (pgvector). Provider "openai" falls back to the offline "hash"
     # embedder when no key is set; "none" disables vectors (keyword search only).
@@ -65,7 +82,7 @@ class Settings(BaseSettings):
             return cls.model_fields[info.field_name].default
         return value
 
-    @field_validator("openai_base_url", "embedding_base_url", mode="before")
+    @field_validator("openai_base_url", "embedding_base_url", "anthropic_base_url", "gemini_base_url", mode="before")
     @classmethod
     def _empty_to_none(cls, value):
         return value or None

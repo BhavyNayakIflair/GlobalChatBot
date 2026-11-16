@@ -64,11 +64,15 @@ def chunk_text(text: str, size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) 
         first_line = para.split("\n", 1)[0].strip()
         h_match = HEADING_RE.match(first_line)
         if h_match:
+            if current:
+                chunks.append(current)
+                current = ""
             level = len(h_match.group(1))
             heading_title = h_match.group(2).strip()
             # Clear any deeper heading levels
             current_headings = {k: v for k, v in current_headings.items() if k < level}
             current_headings[level] = heading_title
+
 
         breadcrumb = " > ".join(current_headings[k] for k in sorted(current_headings))
         prefix = f"[{breadcrumb}]\n" if breadcrumb else ""
@@ -408,10 +412,13 @@ class HybridRetriever:
 def get_retriever() -> Retriever:
     mode = settings.retrieval_mode
     fts = PostgresFtsRetriever(fallback_retriever=BM25Retriever())
-    embedder = get_embedder() if mode != "bm25" else None
-    if not embedder:
+    embedder = get_embedder() if mode not in ("bm25", "fts") else None
+    if mode == "bm25" or not embedder:
+        return BM25Retriever()
+    if mode == "fts":
         return fts
     if mode == "vector":
         return VectorRetriever(embedder)
     return HybridRetriever([VectorRetriever(embedder), fts])
+
 

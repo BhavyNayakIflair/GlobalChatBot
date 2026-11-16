@@ -15,6 +15,8 @@ from app.ai.providers.mock_provider import KNOWLEDGE_HEADER
 from app.ai.tools import ToolContext, tools_for
 from app.core.config import settings
 from app.models import Chatbot, Conversation, Integration, Message
+from app.services.usage import check_tenant_quota, record_usage
+
 
 logger = logging.getLogger(__name__)
 
@@ -106,8 +108,12 @@ class ChatEngine:
 
     def stream_reply(self, user_text: str) -> Iterator[dict]:
         """Yield widget events: {"type": "delta"|"tool"|"done"|"error", ...}."""
+        if self.chatbot.tenant_id:
+            check_tenant_quota(self.db, self.chatbot.tenant_id)
+
         self.db.add(Message(conversation_id=self.conversation.id, role="user", content=user_text))
         self.db.commit()
+
 
         history = self._history()
         system, sources = self._system_messages(user_text, history)
@@ -176,12 +182,30 @@ class ChatEngine:
         )
         self.db.add(message)
         self.db.commit()
+
+        if self.chatbot.tenant_id:
+            record_usage(
+                self.db,
+                tenant_id=self.chatbot.tenant_id,
+                chatbot_id=self.chatbot.id,
+                conversation_id=self.conversation.id,
+                provider=resolve_provider_name(self.chatbot.llm_provider),
+                model=model,
+                prompt_text=user_text,
+                reply_text=reply.strip(),
+            )
+
         yield {"type": "done", "message_id": message.id, "sources": sources}
+
 
     async def astream_reply(self, user_text: str) -> AsyncIterator[dict]:
         """Asynchronous reply stream for non-blocking ASGI streaming responses."""
+        if self.chatbot.tenant_id:
+            check_tenant_quota(self.db, self.chatbot.tenant_id)
+
         self.db.add(Message(conversation_id=self.conversation.id, role="user", content=user_text))
         self.db.commit()
+
 
         history = self._history()
         system, sources = self._system_messages(user_text, history)
@@ -249,5 +273,19 @@ class ChatEngine:
         )
         self.db.add(message)
         self.db.commit()
+
+        if self.chatbot.tenant_id:
+            record_usage(
+                self.db,
+                tenant_id=self.chatbot.tenant_id,
+                chatbot_id=self.chatbot.id,
+                conversation_id=self.conversation.id,
+                provider=resolve_provider_name(self.chatbot.llm_provider),
+                model=model,
+                prompt_text=user_text,
+                reply_text=reply.strip(),
+            )
+
         yield {"type": "done", "message_id": message.id, "sources": sources}
+
 
