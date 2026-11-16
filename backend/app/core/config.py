@@ -35,7 +35,7 @@ class Settings(BaseSettings):
     # server-side; it is never returned by the admin API.
     nvidia_api_key: str = ""
     nvidia_base_url: str | None = "https://integrate.api.nvidia.com/v1"
-    nvidia_model: str = "nvidia/nemotron-3-super-120b-a12b"
+    nvidia_model: str = "nvidia/nemotron-3.5-lightning-30b-a3b"
     nvidia_parse_model: str = "nvidia/nemotron-3.5-parse"
     nvidia_rerank_model: str = "nvidia/nemotron-3.5-rerank-8b"
 
@@ -57,10 +57,10 @@ class Settings(BaseSettings):
     db_pool_recycle: int = 1800
 
 
-    # Embeddings for semantic search (pgvector). Provider "openai" falls back to the offline "hash"
-    # embedder when no key is set; "none" disables vectors (keyword search only).
+    # Embeddings for semantic search (pgvector). The offline "hash" embedder avoids requiring
+    # a separate paid API; "openai" is opt-in and "none" disables vectors (keyword search only).
     # EMBEDDING_DIMENSIONS is baked into the knowledge_chunks.embedding column by the migration.
-    embedding_provider: str = "openai"
+    embedding_provider: str = "hash"
     embedding_model: str = "text-embedding-3-small"
     embedding_dimensions: int = 1536
     embedding_api_key: str = ""  # defaults to OPENAI_API_KEY

@@ -6,6 +6,7 @@ _db_file = os.path.join(tempfile.mkdtemp(), "test.db")
 os.environ["DATABASE_URL"] = f"sqlite:///{_db_file}"
 os.environ["DEFAULT_LLM_PROVIDER"] = "mock"
 os.environ["OPENAI_API_KEY"] = ""
+os.environ["EMBEDDING_PROVIDER"] = "hash"
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

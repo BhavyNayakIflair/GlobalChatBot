@@ -8,4 +8,6 @@ __pycache__/
 .env
 .env.local
 *.log
+*nvapi*
 .DS_Store
+*NVIDIA nemo*

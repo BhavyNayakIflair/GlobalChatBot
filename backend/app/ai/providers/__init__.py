@@ -58,7 +58,8 @@ def get_provider(requested: str | None = None, enable_fallback: bool = True) -> 
     if not enable_fallback or not settings.enable_provider_fallback:
         return PROVIDERS[resolve_provider_name(primary_name)]()
 
-    # Build active fallback chain: primary -> other available providers -> mock
+    # Only use mock when no real provider has credentials. A mock response after a provider
+    # outage looks successful but is fabricated and can hide a broken production configuration.
     chain: list[LLMProvider] = []
     candidates = [primary_name, "openai", "anthropic", "gemini", "nvidia"]
     seen = set()
@@ -68,10 +69,8 @@ def get_provider(requested: str | None = None, enable_fallback: bool = True) -> 
             chain.append(PROVIDERS[cand]())
             seen.add(cand)
 
-    # Always ensure mock is at the end of the chain
-    if "mock" not in seen:
-        chain.append(MockProvider())
-
+    if not chain:
+        return MockProvider()
     if len(chain) == 1:
         return chain[0]
     return FallbackChainProvider(chain)
