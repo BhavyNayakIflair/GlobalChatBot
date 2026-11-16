@@ -10,8 +10,11 @@ class Tenant(IdMixin, TimestampMixin, Base):
     __tablename__ = "tenants"
 
     name: Mapped[str] = mapped_column(String(200))
+    monthly_token_quota: Mapped[int] = mapped_column(default=1_000_000)
+    daily_message_quota: Mapped[int] = mapped_column(default=1_000)
 
     users: Mapped[list["User"]] = relationship(back_populates="tenant", cascade="all, delete-orphan")
+
 
 
 class User(IdMixin, TimestampMixin, Base):

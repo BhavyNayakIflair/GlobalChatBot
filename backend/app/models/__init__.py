@@ -7,6 +7,7 @@ from app.models.integration import Integration
 from app.models.job import Job
 from app.models.knowledge import KnowledgeChunk, KnowledgeDocument
 from app.models.tenant import Tenant, User
+from app.models.usage import UsageLog
 
 __all__ = [
     "Base",
@@ -19,6 +20,8 @@ __all__ = [
     "Lead",
     "Message",
     "Tenant",
+    "UsageLog",
     "User",
 ]
+
 

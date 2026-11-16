@@ -13,7 +13,7 @@ from html.parser import HTMLParser
 from typing import Protocol
 
 import httpx
-from sqlalchemy import Float, or_, select, text
+from sqlalchemy import Float, func, or_, select, text
 from sqlalchemy.orm import Session
 
 from app.ai.embeddings import Embedder, get_embedder
@@ -49,24 +49,45 @@ def tokenize(text: str) -> list[str]:
     return [_stem(t) for t in TOKEN_RE.findall(text.lower()) if t not in STOPWORDS and len(t) > 1]
 
 
+HEADING_RE = re.compile(r"^(#{1,6})\s+(.+)$")
+
+
 def chunk_text(text: str, size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) -> list[str]:
-    """Split on paragraph boundaries, packing paragraphs up to `size` characters."""
+    """Split on paragraph and heading boundaries, preserving heading hierarchy for context."""
     paragraphs = [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
     chunks: list[str] = []
     current = ""
+    current_headings: dict[int, str] = {}
+
     for para in paragraphs:
+        # Check if first line of paragraph is a heading
+        first_line = para.split("\n", 1)[0].strip()
+        h_match = HEADING_RE.match(first_line)
+        if h_match:
+            level = len(h_match.group(1))
+            heading_title = h_match.group(2).strip()
+            # Clear any deeper heading levels
+            current_headings = {k: v for k, v in current_headings.items() if k < level}
+            current_headings[level] = heading_title
+
+        breadcrumb = " > ".join(current_headings[k] for k in sorted(current_headings))
+        prefix = f"[{breadcrumb}]\n" if breadcrumb else ""
+
         while len(para) > size:  # hard-split very long paragraphs
             if current:
                 chunks.append(current)
                 current = ""
-            chunks.append(para[:size])
+            chunk_content = f"{prefix}{para[:size]}" if prefix and not para.startswith("[") else para[:size]
+            chunks.append(chunk_content)
             para = para[size - overlap :]
-        if len(current) + len(para) + 2 <= size:
-            current = f"{current}\n\n{para}" if current else para
+
+        content_to_add = f"{prefix}{para}" if (prefix and not para.startswith("[") and not current) else para
+        if len(current) + len(content_to_add) + 2 <= size:
+            current = f"{current}\n\n{content_to_add}" if current else content_to_add
         else:
             if current:
                 chunks.append(current)
-            current = para
+            current = content_to_add
     if current:
         chunks.append(current)
     return chunks
@@ -81,11 +102,16 @@ def add_document(
     doc.chunks = [
         KnowledgeChunk(chatbot_id=chatbot_id, position=i, content=chunk) for i, chunk in enumerate(chunk_text(content))
     ]
+    # On PostgreSQL, compute tsvector for FTS
+    if db.get_bind().dialect.name == "postgresql":
+        for chunk in doc.chunks:
+            chunk.tsv = func.to_tsvector("english", f"{title}\n{chunk.content}")
     embed_chunks(doc.chunks)
     db.add(doc)
     db.commit()
     db.refresh(doc)
     return doc
+
 
 
 def embed_chunks(chunks: list[KnowledgeChunk], embedder: Embedder | None = None) -> bool:
@@ -208,12 +234,6 @@ def fetch_url(url: str) -> tuple[str, str]:
     if "html" in response.headers.get("content-type", ""):
         return html_to_text(response.text)
     return "", response.text
-    """Download a web page and return (title, plain text)."""
-    response = httpx.get(url, follow_redirects=True, timeout=15, headers={"User-Agent": "GlobalChatbotBot/1.0"})
-    response.raise_for_status()
-    if "html" in response.headers.get("content-type", "html"):
-        return html_to_text(response.text)
-    return "", response.text
 
 
 class Retriever(Protocol):
@@ -251,6 +271,43 @@ class BM25Retriever:
                 scored.append((score, chunk))
         scored.sort(key=lambda pair: pair[0], reverse=True)
         return [chunk for _, chunk in scored[:k]]
+
+
+class PostgresFtsRetriever:
+    """PostgreSQL full-text search with tsvector + GIN index. Falls back to BM25 on SQLite."""
+
+    def __init__(self, fallback_retriever: Retriever | None = None):
+        self.fallback = fallback_retriever or BM25Retriever()
+
+    def retrieve(self, db: Session, chatbot_id: str, query: str, k: int = 4) -> list[KnowledgeChunk]:
+        clean_query = query.strip()
+        if not clean_query:
+            return []
+
+        # On non-PostgreSQL (e.g. SQLite test database), fall back to BM25
+        if db.get_bind().dialect.name != "postgresql":
+            return self.fallback.retrieve(db, chatbot_id, clean_query, k)
+
+        try:
+            ts_query = func.plainto_tsquery("english", clean_query)
+            rank = func.ts_rank_cd(KnowledgeChunk.tsv, ts_query)
+            stmt = (
+                select(KnowledgeChunk)
+                .where(
+                    KnowledgeChunk.chatbot_id == chatbot_id,
+                    KnowledgeChunk.tsv.op("@@")(ts_query),
+                )
+                .order_by(rank.desc())
+                .limit(k)
+            )
+            chunks = list(db.scalars(stmt).all())
+            if chunks:
+                return chunks
+        except Exception:
+            logger.exception("PostgreSQL FTS query failed for chatbot %s, falling back to BM25", chatbot_id)
+            db.rollback()
+
+        return self.fallback.retrieve(db, chatbot_id, clean_query, k)
 
 
 class VectorRetriever:
@@ -295,13 +352,44 @@ def _dot(a: list[float], b: list[float]) -> float:
     return sum(x * y for x, y in zip(a, b))
 
 
+class Reranker(Protocol):
+    def rerank(self, query: str, chunks: list[KnowledgeChunk]) -> list[KnowledgeChunk]: ...
+
+
+class DefaultReranker:
+    """Keyword density, exact phrase matching, and document title affinity reranker."""
+
+    def rerank(self, query: str, chunks: list[KnowledgeChunk]) -> list[KnowledgeChunk]:
+        if not chunks:
+            return []
+        query_lower = query.lower()
+        terms = set(tokenize(query_lower))
+        scored = []
+        for rank, chunk in enumerate(chunks):
+            # Reciprocal rank prior
+            score = 1.0 / (1.0 + rank)
+            content_lower = chunk.content.lower()
+            # Exact phrase match boost
+            if query_lower in content_lower:
+                score += 1.5
+            # Term overlap boost
+            chunk_terms = set(tokenize(content_lower))
+            overlap = len(terms.intersection(chunk_terms))
+            score += 0.25 * overlap
+            scored.append((score, chunk))
+
+        scored.sort(key=lambda pair: pair[0], reverse=True)
+        return [chunk for _, chunk in scored]
+
+
 class HybridRetriever:
-    """Reciprocal rank fusion of vector and BM25 results: robust without tuning score scales."""
+    """Reciprocal rank fusion (RRF) of vector and FTS/BM25 results with reranking hook."""
 
     rrf_k = 60
 
-    def __init__(self, retrievers: list[Retriever]):
+    def __init__(self, retrievers: list[Retriever], reranker: Reranker | None = None):
         self.retrievers = retrievers
+        self.reranker = reranker or DefaultReranker()
 
     def retrieve(self, db: Session, chatbot_id: str, query: str, k: int = 4) -> list[KnowledgeChunk]:
         scores: dict[str, float] = {}
@@ -310,15 +398,20 @@ class HybridRetriever:
             for rank, chunk in enumerate(retriever.retrieve(db, chatbot_id, query, k=k * 3)):
                 scores[chunk.id] = scores.get(chunk.id, 0.0) + 1 / (self.rrf_k + rank + 1)
                 by_id[chunk.id] = chunk
+
         ranked = sorted(scores, key=scores.get, reverse=True)
-        return [by_id[chunk_id] for chunk_id in ranked[:k]]
+        initial_candidates = [by_id[chunk_id] for chunk_id in ranked[: k * 2]]
+        reranked = self.reranker.rerank(query, initial_candidates)
+        return reranked[:k]
 
 
 def get_retriever() -> Retriever:
     mode = settings.retrieval_mode
+    fts = PostgresFtsRetriever(fallback_retriever=BM25Retriever())
     embedder = get_embedder() if mode != "bm25" else None
     if not embedder:
-        return BM25Retriever()
+        return fts
     if mode == "vector":
         return VectorRetriever(embedder)
-    return HybridRetriever([VectorRetriever(embedder), BM25Retriever()])
+    return HybridRetriever([VectorRetriever(embedder), fts])
+

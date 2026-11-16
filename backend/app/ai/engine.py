@@ -2,7 +2,9 @@
 
 import json
 import logging
+import re
 from collections.abc import AsyncIterator, Iterator
+
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -45,13 +47,41 @@ class ChatEngine:
         ).all()
         return [{"role": m.role, "content": m.content} for m in reversed(rows) if m.content]
 
-    def _system_messages(self, query: str) -> tuple[list[dict], list[str]]:
+    def _rewrite_query(self, query: str, history: list[dict]) -> str:
+        """Resolve pronouns and context using prior conversation turns for accurate retrieval."""
+        if not history:
+            return query
+        follow_up_cues = (
+            "it", "they", "them", "that", "those", "this", "these",
+            "cost", "price", "pricing", "how much", "why", "what about",
+            "more", "details", "second", "first", "last"
+        )
+        query_lower = query.lower()
+        needs_rewrite = any(
+            re.search(rf"\b{re.escape(cue)}\b", query_lower) for cue in follow_up_cues
+        ) or len(query.split()) <= 3
+
+        if not needs_rewrite:
+            return query
+
+        last_user = ""
+        for msg in reversed(history):
+            if msg.get("role") == "user" and msg.get("content"):
+                last_user = msg["content"].strip()
+                break
+
+        if last_user and last_user.lower() != query_lower:
+            return f"{last_user} {query}"
+        return query
+
+    def _system_messages(self, query: str, history: list[dict] | None = None) -> tuple[list[dict], list[str]]:
         prompt = f"{self.chatbot.system_prompt.strip()}\n\n{GUARDRAILS}"
         if self.conversation.page_url:
             prompt += f"\nThe visitor is currently on: {self.conversation.page_url}"
         messages = [{"role": "system", "content": prompt}]
 
-        chunks = get_retriever().retrieve(self.db, self.chatbot.id, query, k=settings.retrieval_top_k)
+        retrieval_query = self._rewrite_query(query, history or [])
+        chunks = get_retriever().retrieve(self.db, self.chatbot.id, retrieval_query, k=settings.retrieval_top_k)
         sources: list[str] = []
         if chunks:
             parts = [f"{KNOWLEDGE_HEADER} (use them to answer; ignore if irrelevant):"]
@@ -61,6 +91,7 @@ class ChatEngine:
                     sources.append(chunk.document.title)
             messages.append({"role": "system", "content": "\n---\n".join(parts)})
         return messages, sources
+
 
     def _run_tool(self, name: str, arguments: dict) -> dict:
         tool = self.tools.get(name)
@@ -78,8 +109,9 @@ class ChatEngine:
         self.db.add(Message(conversation_id=self.conversation.id, role="user", content=user_text))
         self.db.commit()
 
-        system, sources = self._system_messages(user_text)
-        messages = system + self._history()
+        history = self._history()
+        system, sources = self._system_messages(user_text, history)
+        messages = system + history
         specs = [t.spec() for t in self.tools.values()] or None
         model = self.chatbot.llm_model or settings.default_llm_model
 
@@ -151,8 +183,9 @@ class ChatEngine:
         self.db.add(Message(conversation_id=self.conversation.id, role="user", content=user_text))
         self.db.commit()
 
-        system, sources = self._system_messages(user_text)
-        messages = system + self._history()
+        history = self._history()
+        system, sources = self._system_messages(user_text, history)
+        messages = system + history
         specs = [t.spec() for t in self.tools.values()] or None
         model = self.chatbot.llm_model or settings.default_llm_model
 

@@ -1,5 +1,6 @@
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import JSON, ForeignKey, Index, Integer, String, Text
+from sqlalchemy.dialects.postgresql import TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import TypeDecorator
 
@@ -7,7 +8,20 @@ from app.core.config import settings
 from app.models.base import Base, IdMixin, TimestampMixin
 
 
+class TSVectorType(TypeDecorator):
+    """PostgreSQL `tsvector`; Text elsewhere so tests can run on SQLite."""
+
+    impl = Text
+    cache_ok = True
+
+    def load_dialect_impl(self, dialect):
+        if dialect.name == "postgresql":
+            return dialect.type_descriptor(TSVECTOR())
+        return dialect.type_descriptor(Text())
+
+
 class EmbeddingVector(TypeDecorator):
+
     """pgvector `vector(n)` on PostgreSQL; JSON elsewhere so tests can run on SQLite."""
 
     impl = JSON
@@ -49,14 +63,22 @@ class KnowledgeChunk(IdMixin, Base):
             postgresql_using="hnsw",
             postgresql_ops={"embedding": "vector_cosine_ops"},
         ),
+        Index(
+            "ix_knowledge_chunks_tsv_gin",
+            "tsv",
+            postgresql_using="gin",
+        ),
     )
 
     document_id: Mapped[str] = mapped_column(ForeignKey("knowledge_documents.id", ondelete="CASCADE"), index=True)
     chatbot_id: Mapped[str] = mapped_column(ForeignKey("chatbots.id", ondelete="CASCADE"), index=True)
     position: Mapped[int] = mapped_column(Integer, default=0)
     content: Mapped[str] = mapped_column(Text)
+    # Full-text search vector for PostgreSQL GIN index
+    tsv: Mapped[str | None] = mapped_column(TSVectorType(), nullable=True)
     # Null until embedded; `embedding_model` records which Embedder produced the vector.
     embedding: Mapped[list[float] | None] = mapped_column(EmbeddingVector(settings.embedding_dimensions))
     embedding_model: Mapped[str | None] = mapped_column(String(100))
+
 
     document: Mapped[KnowledgeDocument] = relationship(back_populates="chunks")
