@@ -15,6 +15,10 @@ const TABS = [
 ]
 
 const lines = (text) => text.split('\n').map((s) => s.trim()).filter(Boolean)
+const DEFAULT_NVIDIA_MODEL_IDS = new Set([
+  'nvidia/nemotron-3-super-120b-a12b',
+  'nvidia/nemotron-3.5-lightning-30b-a3b',
+])
 
 export default function ChatbotSettings() {
   const { id } = useParams()
@@ -90,7 +94,7 @@ function GeneralTab({ bot, onSaved }) {
     suggested_questions: (bot.suggested_questions || []).join('\n'),
     system_prompt: bot.system_prompt,
     llm_provider: bot.llm_provider || '',
-    llm_model: bot.llm_model || '',
+    llm_model: DEFAULT_NVIDIA_MODEL_IDS.has(bot.llm_model) ? '' : bot.llm_model || '',
     temperature: bot.temperature,
     max_tokens: bot.max_tokens,
     enabled_tools: bot.enabled_tools || [],

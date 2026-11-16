@@ -79,6 +79,27 @@ def test_streaming(client, chatbot):
     assert "".join(e["text"] for e in events if e["type"] == "delta").startswith("Hello")
 
 
+def test_streaming_empty_model_reply_is_not_blank(client, chatbot, monkeypatch):
+    class EmptyProvider:
+        async def astream(self, *args, **kwargs):
+            if False:
+                yield None
+
+    monkeypatch.setattr("app.ai.engine.get_provider", lambda *_args, **_kwargs: EmptyProvider())
+
+    with client.stream(
+        "POST",
+        f"/api/public/chatbots/{chatbot['public_key']}/chat/stream",
+        json={"message": "hi", "visitor_id": "empty-provider"},
+    ) as res:
+        events = [json.loads(line[6:]) for line in res.iter_lines() if line.startswith("data: ")]
+
+    deltas = [event["text"] for event in events if event["type"] == "delta"]
+    assert deltas and "".join(deltas).strip()
+    assert "empty reply" in "".join(deltas)
+    assert events[-1]["type"] == "done"
+
+
 def test_domain_allow_list(client, auth, chatbot):
     client.patch(f"/api/chatbots/{chatbot['id']}", json={"allowed_domains": ["shop.com"]}, headers=auth)
     key = chatbot["public_key"]

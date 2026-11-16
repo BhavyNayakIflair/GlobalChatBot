@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.ai.knowledge import get_retriever
-from app.ai.providers import PROVIDER_METADATA, get_provider, resolve_provider_name
+from app.ai.providers import get_provider, resolve_model_name, resolve_provider_name
 from app.ai.providers.mock_provider import KNOWLEDGE_HEADER
 from app.ai.tools import ToolContext, tools_for
 from app.core.config import settings
@@ -22,6 +22,7 @@ logger = logging.getLogger(__name__)
 
 MAX_TOOL_ROUNDS = 3
 FALLBACK_ERROR = "Sorry, I'm having trouble answering right now. Please try again in a moment."
+EMPTY_REPLY_ERROR = "Sorry, the AI service returned an empty reply. Please try again in a moment."
 
 GUARDRAILS = (
     "Guidelines: keep replies short and conversational (2-4 sentences unless detail is requested). "
@@ -120,7 +121,7 @@ class ChatEngine:
         messages = system + history
         specs = [t.spec() for t in self.tools.values()] or None
         provider_name = resolve_provider_name(self.chatbot.llm_provider)
-        model = self.chatbot.llm_model or PROVIDER_METADATA.get(provider_name, {}).get("model", settings.default_llm_model)
+        model = resolve_model_name(provider_name, self.chatbot.llm_model)
 
         reply = ""
         tools_used: list[dict] = []
@@ -170,6 +171,16 @@ class ChatEngine:
                 reply = FALLBACK_ERROR
                 yield {"type": "delta", "text": reply}
 
+        if not reply.strip():
+            logger.error(
+                "LLM provider %s returned an empty reply for chatbot %s (model %s)",
+                provider_name,
+                self.chatbot.id,
+                model,
+            )
+            reply = EMPTY_REPLY_ERROR
+            yield {"type": "delta", "text": reply}
+
         message = Message(
             conversation_id=self.conversation.id,
             role="assistant",
@@ -213,7 +224,7 @@ class ChatEngine:
         messages = system + history
         specs = [t.spec() for t in self.tools.values()] or None
         provider_name = resolve_provider_name(self.chatbot.llm_provider)
-        model = self.chatbot.llm_model or PROVIDER_METADATA.get(provider_name, {}).get("model", settings.default_llm_model)
+        model = resolve_model_name(provider_name, self.chatbot.llm_model)
 
         reply = ""
         tools_used: list[dict] = []
@@ -262,6 +273,16 @@ class ChatEngine:
                 reply = FALLBACK_ERROR
                 yield {"type": "delta", "text": reply}
 
+        if not reply.strip():
+            logger.error(
+                "LLM provider %s returned an empty reply for chatbot %s (model %s)",
+                provider_name,
+                self.chatbot.id,
+                model,
+            )
+            reply = EMPTY_REPLY_ERROR
+            yield {"type": "delta", "text": reply}
+
         message = Message(
             conversation_id=self.conversation.id,
             role="assistant",
@@ -289,4 +310,3 @@ class ChatEngine:
             )
 
         yield {"type": "done", "message_id": message.id, "sources": sources}
-

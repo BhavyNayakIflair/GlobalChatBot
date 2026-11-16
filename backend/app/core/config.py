@@ -35,7 +35,8 @@ class Settings(BaseSettings):
     # server-side; it is never returned by the admin API.
     nvidia_api_key: str = ""
     nvidia_base_url: str | None = "https://integrate.api.nvidia.com/v1"
-    nvidia_model: str = "nvidia/nemotron-3.5-lightning-30b-a3b"
+    nvidia_model: str = "nvidia/nemotron-3.5-bolt-e4b"
+    nvidia_enable_thinking: bool = True
     nvidia_parse_model: str = "nvidia/nemotron-3.5-parse"
     nvidia_rerank_model: str = "nvidia/nemotron-3.5-rerank-8b"
 
@@ -47,7 +48,7 @@ class Settings(BaseSettings):
     gemini_base_url: str | None = None
     gemini_model: str = "gemini-1.5-flash"
 
-    enable_provider_fallback: bool = True
+    enable_provider_fallback: bool = False
     redis_url: str | None = "redis://localhost:6379/0"
 
     # Database connection pool settings

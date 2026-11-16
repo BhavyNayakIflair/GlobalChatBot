@@ -51,6 +51,17 @@ def resolve_provider_name(requested: str | None) -> str:
     return "mock"
 
 
+def resolve_model_name(provider_name: str, requested: str | None = None) -> str:
+    """Resolve provider defaults and replace the retired NVIDIA model on existing bots."""
+    model = requested or PROVIDER_METADATA.get(provider_name, {}).get("model", settings.default_llm_model)
+    if provider_name == "nvidia" and model in {
+        "nvidia/nemotron-3-super-120b-a12b",
+        "nvidia/nemotron-3.5-lightning-30b-a3b",
+    }:
+        return settings.nvidia_model
+    return model
+
+
 def get_provider(requested: str | None = None, enable_fallback: bool = True) -> LLMProvider:
     """Instantiate the requested provider, optionally wrapped in a fallback chain."""
     primary_name = requested or settings.default_llm_provider
@@ -90,5 +101,6 @@ __all__ = [
     "ToolCall",
     "get_provider",
     "provider_has_key",
+    "resolve_model_name",
     "resolve_provider_name",
 ]

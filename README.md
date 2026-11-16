@@ -59,7 +59,8 @@ uvicorn app.main:app --reload   # http://localhost:8000  (API docs: /docs)
 # Set these values in backend/.env and restart the API:
 #   DEFAULT_LLM_PROVIDER=nvidia
 #   NVIDIA_API_KEY=<new key>
-#   NVIDIA_MODEL=nvidia/nemotron-3.5-lightning-30b-a3b
+#   NVIDIA_MODEL=nvidia/nemotron-3.5-bolt-e4b
+#   NVIDIA_ENABLE_THINKING=true
 # NVIDIA hosted free/trial endpoints have quotas and terms, and do not provide an SLA.
 
 # 2. Widget bundle (the API serves it at /widget/chatbot-widget.js)
@@ -77,10 +78,19 @@ simulated customer site.
 ### Use NVIDIA NIM from the admin UI
 
 1. Revoke any NVIDIA key that was saved in a project text file or committed to Git. Create a replacement key in NVIDIA Build. Removing the file does not erase older Git commits; if the repository was pushed/shared, coordinate a history rewrite and rotate the key before sharing it again.
-2. Save the replacement as `NVIDIA_API_KEY` in `backend/.env` only; set `DEFAULT_LLM_PROVIDER=nvidia` and use the chat model `nvidia/nemotron-3.5-lightning-30b-a3b`.
-3. Restart the backend. In the admin UI, open **Chatbots → your bot → Edit settings → AI model** and select **NVIDIA NIM**. Leave **Model** blank to use the provider default, or enter the model ID above. Clear any saved override for the retired model.
-4. Save the bot and send a test message from its demo page. The provider key stays on the backend; the admin UI does not accept or store API keys.
-5. RAG embeddings default to local feature hashing, so no OpenAI key is needed. After switching an existing installation from OpenAI embeddings, run `cd backend && venv/bin/python -m scripts.reindex_embeddings` to re-embed existing chunks. Keyword retrieval remains available if embeddings are unavailable.
+2. Create/use an NVIDIA Build key with access to this chat endpoint, then save it as `NVIDIA_API_KEY` in `backend/.env` only. Set:
+   ```dotenv
+   DEFAULT_LLM_PROVIDER=nvidia
+   NVIDIA_MODEL=nvidia/nemotron-3.5-bolt-e4b
+   NVIDIA_ENABLE_THINKING=true
+   ```
+   `nvidia/nemotron-3.5-bolt-e4b` is the model ID copied from the `"model"` field in your API example. The key is a separate value and belongs only in `NVIDIA_API_KEY`.
+3. Ensure `ENABLE_PROVIDER_FALLBACK=false` unless you have deliberately configured valid credentials and model IDs for every fallback provider. Restart the backend after editing `.env`.
+4. In the admin UI, open **Chatbots → your bot → Edit settings → AI model** and select **NVIDIA NIM**. Leave **Model** blank to use the provider default, or enter `nvidia/nemotron-3.5-bolt-e4b`. Existing bots saved with the retired Nemotron 3 Super or previous Lightning override now use `NVIDIA_MODEL`.
+5. Save the bot and send a test message from its demo page. The provider key stays on the backend; the admin UI does not accept or store API keys.
+6. RAG embeddings default to local feature hashing, so no OpenAI key is needed. After switching an existing installation from OpenAI embeddings, run `cd backend && venv/bin/python -m scripts.reindex_embeddings` to re-embed existing chunks. Keyword retrieval remains available if embeddings are unavailable.
+
+The configured NVIDIA chat model must be a chat/generation endpoint. Nemotron 3.5 Parse and Nemotron 3.5 Rerank are specialized document parsing and ranking models; they are not chat models and are not currently invoked by this app's chat flow. The NVIDIA provider sends `chat_template_kwargs: {"enable_thinking": true}` for the Bolt E4B model, as in NVIDIA's example. Set the bot's **Max reply tokens** to at least 1024 to give it room for reasoning and a user-facing answer. A successful NVIDIA HTTP status does not guarantee a text answer; the backend logs an empty-completion warning and returns a visible retry message rather than storing a blank assistant reply. Do not display or return the model's internal reasoning as a substitute.
 
 For production, do not use NVIDIA trial inference as an SLA-backed service: monitor rate limits, latency, and provider errors, and arrange an appropriate production inference plan or fallback. Set a strong `SECRET_KEY`, `DEBUG=false`, production database credentials, HTTPS `PUBLIC_BASE_URL`/`FRONTEND_URL`, and a restrictive `ADMIN_CORS_ORIGINS`; keep `backend/.env` out of source control. The provider options shown in the UI only indicate whether a key is configured; they do not prove that the key, model access, or quota is valid.
 
