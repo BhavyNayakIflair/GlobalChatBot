@@ -43,6 +43,6 @@ def call_api(config: dict, arguments: dict) -> dict:
             timeout=15,
         )
     except (httpx.HTTPError, UnsafeURLError, KeyError) as exc:
-        logger.warning("Custom API tool %s failed: %s", tool_name(config), exc)
+        logger.warning("Custom API tool %s failed (%s)", tool_name(config), type(exc).__name__)
         return {"ok": False, "error": "The service is unavailable right now."}
     return {"ok": True, "data": response.text[:MAX_RESPONSE_CHARS]}

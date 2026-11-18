@@ -127,6 +127,8 @@ class Settings(BaseSettings):
         * secret_key must not be the placeholder
         * database_url must not contain the default password 'change_me'
         """
+        if bool(self.turnstile_site_key) != bool(self.turnstile_secret_key):
+            raise RuntimeError("Turnstile requires both TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY.")
         if self.app_env != "development":
             insecure = []
             if self.debug:
@@ -135,8 +137,6 @@ class Settings(BaseSettings):
                 insecure.append("default secret_key")
             if "change_me" in self.database_url:
                 insecure.append("default DB credentials")
-            if bool(self.turnstile_site_key) != bool(self.turnstile_secret_key):
-                insecure.append("incomplete Turnstile configuration")
             if insecure:
                 raise RuntimeError(
                     f"Insecure configuration for production: {', '.join(insecure)}. "

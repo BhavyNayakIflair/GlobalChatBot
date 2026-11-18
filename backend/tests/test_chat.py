@@ -37,6 +37,37 @@ def test_widget_chat_requires_valid_token(client, chatbot):
     assert client.post(path, json=body, headers={"X-Widget-Token": "invalid"}).status_code == 401
 
 
+def test_turnstile_is_required_and_hostname_checked(client, chatbot, monkeypatch):
+    from types import SimpleNamespace
+
+    from app.api.routes import public
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "turnstile_site_key", "site-key")
+    monkeypatch.setattr(settings, "turnstile_secret_key", "secret-key")
+    result = {"success": True, "hostname": "shop.example"}
+    monkeypatch.setattr(
+        public.httpx,
+        "post",
+        lambda *_args, **_kwargs: SimpleNamespace(raise_for_status=lambda: None, json=lambda: result),
+    )
+    key = chatbot["public_key"]
+    config = client.get(
+        f"/api/public/chatbots/{key}/config",
+        headers={"origin": "https://shop.example"},
+    ).json()
+    assert config["turnstile_site_key"] == "site-key"
+    headers = {"origin": "https://shop.example", "X-Widget-Token": config["widget_token"]}
+    body = {"message": "hello", "visitor_id": "turnstile-check"}
+
+    assert client.post(f"/api/public/chatbots/{key}/chat", json=body, headers=headers).status_code == 403
+    body["captcha_token"] = "valid-challenge"
+    assert client.post(f"/api/public/chatbots/{key}/chat", json=body, headers=headers).status_code == 200
+
+    result["hostname"] = "attacker.example"
+    assert client.post(f"/api/public/chatbots/{key}/chat", json=body, headers=headers).status_code == 403
+
+
 def test_chat_uses_knowledge_and_saves_history(client, auth, chatbot):
     client.post(
         f"/api/chatbots/{chatbot['id']}/knowledge/text",

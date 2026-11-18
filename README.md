@@ -94,6 +94,14 @@ The configured NVIDIA chat model must be a chat/generation endpoint. Nemotron 3.
 
 For production, do not use NVIDIA trial inference as an SLA-backed service: monitor rate limits, latency, and provider errors, and arrange an appropriate production inference plan or fallback. Set a strong `SECRET_KEY`, `DEBUG=false`, production database credentials, HTTPS `PUBLIC_BASE_URL`/`FRONTEND_URL`, and a restrictive `ADMIN_CORS_ORIGINS`; keep `backend/.env` out of source control. The provider options shown in the UI only indicate whether a key is configured; they do not prove that the key, model access, or quota is valid.
 
+### Public widget security settings
+
+- In production, set each chatbot's **Allowed domains**; an empty list is accepted only in development. Chat/history requests require the short-lived widget token returned by the widget config endpoint.
+- Public rate limiting uses Redis when configured, with a process-local fallback if Redis is unavailable. Behind a reverse proxy, set `TRUSTED_PROXY_IPS` to the exact proxy IPs/CIDRs and configure Uvicorn's `--forwarded-allow-ips` to the same trusted addresses; never trust arbitrary forwarded headers.
+- `CHATBOT_DAILY_MESSAGE_QUOTA` sets the daily generated-message cap per bot (default `1000`). Tenant daily and monthly quotas also apply.
+- Optionally enable Cloudflare Turnstile by setting both `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` in `backend/.env`. If enabled, widget chat requests require a valid challenge; leave both blank to disable.
+- Knowledge URL ingestion, custom API tools and CRM webhooks use the shared outbound HTTPS client. It rejects non-public DNS results, pins the checked address for the connection, validates each ingestion redirect before following it, disallows redirects for credentialed POSTs, and caps response bodies at 5 MiB. Configured endpoints must use HTTPS on port 443.
+
 Tests: `cd backend && venv/bin/python -m pytest` (SQLite + mock LLM, no services needed).
 
 ## Putting a bot on a live website

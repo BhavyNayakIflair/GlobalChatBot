@@ -76,7 +76,7 @@ export function useChat({ apiUrl, botKey }) {
       } catch (e) {
         const content = e.status === 429
           ? e.message || "You're sending messages too quickly. Please wait a moment."
-          : 'Sorry, something went wrong. Please try again.'
+          : e.message || 'Sorry, something went wrong. Please try again.'
         update((m) => ({ ...m, content, pending: false, error: true }))
       } finally {
         update((m) => ({ ...m, pending: false }))

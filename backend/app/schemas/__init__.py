@@ -229,7 +229,7 @@ class ChatRequest(BaseModel):
     conversation_id: str | None = None
     page_url: str = Field(default="", max_length=1000)
     metadata: dict[str, Any] = {}
-    captcha_token: str | None = None
+    captcha_token: str | None = Field(default=None, max_length=2048)
 
 
 class ChatResponse(BaseModel):
