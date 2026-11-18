@@ -71,8 +71,8 @@ def record_usage(
     return log
 
 
-def check_tenant_quota(db: Session, tenant_id: str) -> None:
-    """Verify tenant has not exceeded daily message quota or monthly token quota."""
+def check_tenant_quota(db: Session, tenant_id: str, chatbot_id: str | None = None) -> None:
+    """Verify tenant and chatbot have not exceeded their daily/monthly usage quotas."""
     tenant = db.get(Tenant, tenant_id)
     if not tenant:
         return
@@ -92,8 +92,21 @@ def check_tenant_quota(db: Session, tenant_id: str) -> None:
     if daily_count >= tenant.daily_message_quota:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail=f"Daily quota of {tenant.daily_message_quota} messages reached for this tenant.",
+            detail="This chat has reached its daily message limit. Please try again later.",
         )
+
+    if chatbot_id:
+        bot_daily_count = db.scalar(
+            select(func.count(UsageLog.id)).where(
+                UsageLog.chatbot_id == chatbot_id,
+                UsageLog.created_at >= start_of_day,
+            )
+        ) or 0
+        if bot_daily_count >= settings.chatbot_daily_message_quota:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="This chat has reached its daily message limit. Please try again later.",
+            )
 
     # 2. Monthly token usage
     monthly_tokens = db.scalar(
@@ -106,5 +119,5 @@ def check_tenant_quota(db: Session, tenant_id: str) -> None:
     if monthly_tokens >= tenant.monthly_token_quota:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail=f"Monthly token quota of {tenant.monthly_token_quota:,} tokens reached for this tenant.",
+            detail="This chat has reached its monthly usage limit. Please try again later.",
         )

@@ -87,6 +87,8 @@ class Settings(BaseSettings):
 
     # Public widget protection
     rate_limit_per_minute: int = 30
+    trusted_proxy_ips: list[str] = []
+    chatbot_daily_message_quota: int = 1000
     max_message_length: int = 2000
     history_limit: int = 20
 

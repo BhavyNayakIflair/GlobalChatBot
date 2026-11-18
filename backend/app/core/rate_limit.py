@@ -5,6 +5,7 @@ The module exports a ``limiter`` instance based on configuration.
 """
 
 import time
+import logging
 from collections import defaultdict
 from threading import Lock
 
@@ -12,6 +13,8 @@ import redis
 
 from app.core.config import settings
 from app.core.redis_client import get_redis
+
+logger = logging.getLogger(__name__)
 
 
 class InMemoryRateLimiter:
@@ -54,6 +57,7 @@ class RedisRateLimiter:
         self.window = window_seconds
         self.redis = get_redis()
         self.prefix = "rate"
+        self.fallback = InMemoryRateLimiter(limit, window_seconds)
 
     def _redis_key(self, key: str) -> str:
         return f"{self.prefix}:{key}"
@@ -71,16 +75,16 @@ class RedisRateLimiter:
             current = self.redis.eval(script, 1, r_key, self.window)
             return int(current) <= self.limit
         except redis.RedisError:
-            # If Redis fails, fall back to in‑memory limiter
-            fallback = InMemoryRateLimiter(self.limit, self.window)
-            return fallback.allow(key)
+            logger.exception("Redis rate limiter unavailable; using process-local fallback")
+            return self.fallback.allow(key)
 
     def reset(self) -> None:
         try:
             for key in self.redis.scan_iter(f"{self.prefix}:*"):
                 self.redis.delete(key)
-        except Exception:
-            pass
+        except redis.RedisError:
+            logger.exception("Could not reset Redis rate-limit keys")
+        self.fallback.reset()
 
 
 RateLimiter = InMemoryRateLimiter
@@ -90,4 +94,3 @@ if getattr(settings, "redis_url", None):
     limiter = RedisRateLimiter(settings.rate_limit_per_minute)
 else:
     limiter = InMemoryRateLimiter(settings.rate_limit_per_minute)
-

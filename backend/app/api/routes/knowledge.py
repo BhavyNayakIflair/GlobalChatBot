@@ -4,6 +4,7 @@ from sqlalchemy import func, select
 
 from app.ai.knowledge import add_document, fetch_url, html_to_text
 from app.api.deps import DB, OwnedChatbot
+from app.core.safe_http import UnsafeURLError
 from app.models import KnowledgeChunk, KnowledgeDocument
 from app.schemas import KnowledgeDocumentDetail, KnowledgeDocumentOut, KnowledgeTextCreate, KnowledgeUrlCreate
 
@@ -55,7 +56,7 @@ def add_text(body: KnowledgeTextCreate, chatbot: OwnedChatbot, db: DB):
 def add_url(body: KnowledgeUrlCreate, chatbot: OwnedChatbot, db: DB):
     try:
         title, text = fetch_url(body.url)
-    except httpx.HTTPError as exc:
+    except (httpx.HTTPError, UnsafeURLError) as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Could not fetch URL: {exc}") from exc
     if not text.strip():
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "No readable text found at that URL")

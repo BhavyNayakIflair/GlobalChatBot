@@ -4,6 +4,8 @@ import re
 
 import httpx
 
+from app.core.safe_http import UnsafeURLError, safe_request
+
 logger = logging.getLogger(__name__)
 
 MAX_RESPONSE_CHARS = 4000
@@ -32,12 +34,15 @@ def call_api(config: dict, arguments: dict) -> dict:
     method = (config.get("method") or "GET").upper()
     headers = _as_dict(config.get("headers"))
     try:
-        if method == "GET":
-            response = httpx.get(config["url"], params=arguments, headers=headers, timeout=15)
-        else:
-            response = httpx.request(method, config["url"], json=arguments, headers=headers, timeout=15)
-        response.raise_for_status()
-    except (httpx.HTTPError, KeyError) as exc:
+        response = safe_request(
+            method,
+            config["url"],
+            params=arguments if method == "GET" else None,
+            json=arguments if method != "GET" else None,
+            headers=headers,
+            timeout=15,
+        )
+    except (httpx.HTTPError, UnsafeURLError, KeyError) as exc:
         logger.warning("Custom API tool %s failed: %s", tool_name(config), exc)
         return {"ok": False, "error": "The service is unavailable right now."}
     return {"ok": True, "data": response.text[:MAX_RESPONSE_CHARS]}

@@ -12,12 +12,12 @@ from collections import Counter
 from html.parser import HTMLParser
 from typing import Protocol
 
-import httpx
 from sqlalchemy import Float, func, or_, select, text
 from sqlalchemy.orm import Session
 
 from app.ai.embeddings import Embedder, get_embedder
 from app.core.config import settings
+from app.core.safe_http import safe_request
 from app.models import KnowledgeChunk, KnowledgeDocument
 
 logger = logging.getLogger(__name__)
@@ -205,36 +205,14 @@ def resolve_hostname(hostname: str) -> list[str]:
         return []
 
 def fetch_url(url: str) -> tuple[str, str]:
-    """Download a web page and return (title, plain text) with SSRF protection.
-
-    * Only ``https`` URLs are allowed in production.
-    * Hostname is resolved and all IPs are checked against private ranges.
-    * Redirects are followed but each intermediate URL is validated.
-    * Size and timeout caps are enforced by ``httpx`` (default timeout 15 s).
-    """
-    from urllib.parse import urlparse
-
-    parsed = urlparse(url)
-    if parsed.scheme != "https":
-        raise ValueError("Only HTTPS URLs are allowed for knowledge ingestion.")
-
-    # Resolve and validate IPs for the original hostname
-    ips = resolve_hostname(parsed.hostname or "")
-    if not ips or any(is_private_ip(ip) for ip in ips):
-        raise ValueError("URL resolves to a prohibited private or unsafe IP address.")
-
-    # Perform the request with httpx – redirects are followed automatically.
-    response = httpx.get(url, follow_redirects=True, timeout=15, headers={"User-Agent": "GlobalChatbotBot/1.0"})
-    response.raise_for_status()
-
-    # After redirects, validate final URL as well
-    final = urlparse(str(response.url))
-    if final.scheme != "https":
-        raise ValueError("Redirected URL must remain HTTPS.")
-    final_ips = resolve_hostname(final.hostname or "")
-    if not final_ips or any(is_private_ip(ip) for ip in final_ips):
-        raise ValueError("Redirected URL resolves to a prohibited IP address.")
-
+    """Download a publicly reachable HTTPS page using bounded, SSRF-safe requests."""
+    response = safe_request(
+        "GET",
+        url,
+        timeout=15,
+        headers={"User-Agent": "GlobalChatbotBot/1.0"},
+        follow_get_redirects=True,
+    )
     if "html" in response.headers.get("content-type", ""):
         return html_to_text(response.text)
     return "", response.text
@@ -420,5 +398,4 @@ def get_retriever() -> Retriever:
     if mode == "vector":
         return VectorRetriever(embedder)
     return HybridRetriever([VectorRetriever(embedder), fts])
-
 
