@@ -50,6 +50,12 @@ def validate_https_url(url: str) -> httpx.URL:
     if hostname == "localhost" or hostname.endswith(".localhost"):
         raise UnsafeURLError("Requests to localhost are not allowed.")
     try:
+        literal_ip = ipaddress.ip_address(hostname)
+    except ValueError:
+        literal_ip = None
+    if literal_ip is not None and not literal_ip.is_global:
+        raise UnsafeURLError("Requests to private or reserved IP addresses are not allowed.")
+    try:
         port = parsed.port or 443
     except ValueError as exc:
         raise UnsafeURLError("The destination URL has an invalid port.") from exc

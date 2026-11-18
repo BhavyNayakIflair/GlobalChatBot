@@ -29,14 +29,14 @@ export default function Dashboard() {
         title="Dashboard"
         actions={
           <Link className="btn btn-primary" to="/chatbots/new">
-            <Plus size={16} /> New chatbot
+            <Plus size={16} /> New chatbot 
           </Link>
         }
       />
       {options?.default_provider === 'mock' && (
         <div className="alert alert-info">
           Running with the offline <strong>mock</strong> AI. Set <code>OPENAI_API_KEY</code> in <code>backend/.env</code> for
-          real answers.
+          real answers. 
         </div>
       )}
       <div className="stats">
@@ -54,7 +54,7 @@ export default function Dashboard() {
         <Empty>No conversations yet. Install a chatbot on your site to get started.</Empty>
       ) : (
         <div className="card table-wrap">
-          <table>
+          <table> 
             <thead>
               <tr>
                 <th>Last visitor message</th>

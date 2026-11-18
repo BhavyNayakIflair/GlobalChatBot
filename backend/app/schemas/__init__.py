@@ -219,6 +219,7 @@ class WidgetConfig(BaseModel):
     suggested_questions: list[str]
     theme: dict[str, Any] = {}
     widget_token: str | None = None
+    turnstile_site_key: str | None = None
 
 
 
@@ -228,6 +229,7 @@ class ChatRequest(BaseModel):
     conversation_id: str | None = None
     page_url: str = Field(default="", max_length=1000)
     metadata: dict[str, Any] = {}
+    captcha_token: str | None = None
 
 
 class ChatResponse(BaseModel):

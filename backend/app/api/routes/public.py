@@ -2,8 +2,10 @@
 
 import json
 import ipaddress
+import logging
 from urllib.parse import urlparse
 
+import httpx
 from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
@@ -23,6 +25,7 @@ from app.schemas import ChatRequest, ChatResponse, MessageOut, WidgetConfig
 from app.services.usage import check_tenant_quota
 
 router = APIRouter(prefix="/public", tags=["public widget"])
+logger = logging.getLogger(__name__)
 
 
 def _origin_host(request: Request) -> str | None:
@@ -78,6 +81,34 @@ def _require_widget_token(request: Request, chatbot: Chatbot) -> str:
     return token
 
 
+def _verify_turnstile(body: ChatRequest, request: Request) -> None:
+    if not settings.turnstile_secret_key:
+        return
+    if not body.captcha_token:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Please complete the security check.")
+    payload = {"secret": settings.turnstile_secret_key, "response": body.captcha_token}
+    client_ip = _client_ip(request)
+    if client_ip != "unknown":
+        payload["remoteip"] = client_ip
+    try:
+        response = httpx.post(
+            "https://challenges.cloudflare.com/turnstile/v0/siteverify",
+            data=payload,
+            timeout=5,
+        )
+        response.raise_for_status()
+        result = response.json()
+    except (httpx.HTTPError, ValueError):
+        logger.exception("Turnstile verification request failed")
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "The security check is temporarily unavailable. Please try again.",
+        ) from None
+    origin_host = _origin_host(request)
+    if not result.get("success") or (origin_host and result.get("hostname") != origin_host):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Please complete the security check.")
+
+
 def load_public_chatbot(db: Session, public_key: str, request: Request) -> Chatbot:
     chatbot = db.scalar(select(Chatbot).where(Chatbot.public_key == public_key))
     if not chatbot or not chatbot.is_active:
@@ -127,6 +158,7 @@ def widget_config(public_key: str, request: Request, db: DB):
         suggested_questions=chatbot.suggested_questions or [],
         theme=chatbot.theme or {},
         widget_token=token,
+        turnstile_site_key=settings.turnstile_site_key or None,
     )
 
 
@@ -156,6 +188,7 @@ async def chat(public_key: str, body: ChatRequest, request: Request, db: DB):
     _require_widget_token(request, chatbot)
 
     text = _check_message(body, request, chatbot)
+    _verify_turnstile(body, request)
     conversation = _get_or_create_conversation(db, chatbot, body, request)
     reply, done = "", {}
     async for event in ChatEngine(db, chatbot, conversation).astream_reply(text):
@@ -175,6 +208,7 @@ async def chat_stream(public_key: str, body: ChatRequest, request: Request, db: 
     _require_widget_token(request, chatbot)
 
     text = _check_message(body, request, chatbot)
+    _verify_turnstile(body, request)
     if chatbot.tenant_id:
         check_tenant_quota(db, chatbot.tenant_id, chatbot.id)
     conversation = _get_or_create_conversation(db, chatbot, body, request)

@@ -91,6 +91,8 @@ class Settings(BaseSettings):
     chatbot_daily_message_quota: int = 1000
     max_message_length: int = 2000
     history_limit: int = 20
+    turnstile_site_key: str = ""
+    turnstile_secret_key: str = ""
 
     @field_validator(
         "default_llm_model", "default_llm_provider", "embedding_provider", "embedding_model", mode="before"
@@ -133,6 +135,8 @@ class Settings(BaseSettings):
                 insecure.append("default secret_key")
             if "change_me" in self.database_url:
                 insecure.append("default DB credentials")
+            if bool(self.turnstile_site_key) != bool(self.turnstile_secret_key):
+                insecure.append("incomplete Turnstile configuration")
             if insecure:
                 raise RuntimeError(
                     f"Insecure configuration for production: {', '.join(insecure)}. "

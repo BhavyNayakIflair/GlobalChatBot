@@ -4,6 +4,15 @@ from app.ai.knowledge import chunk_text, html_to_text
 
 
 def _chat(client, key, message, conversation_id=None, **headers):
+    config = client.get(f"/api/public/chatbots/{key}/config", headers=headers)
+    if not config.is_success:
+        return client.post(
+            f"/api/public/chatbots/{key}/chat",
+            json={"message": message, "visitor_id": "visitor-1", "conversation_id": conversation_id},
+            headers=headers,
+        )
+    token = config.json()["widget_token"]
+    headers["X-Widget-Token"] = token
     return client.post(
         f"/api/public/chatbots/{key}/chat",
         json={"message": message, "visitor_id": "visitor-1", "conversation_id": conversation_id, "page_url": "https://shop.com/p"},
@@ -15,7 +24,17 @@ def test_widget_config(client, chatbot):
     res = client.get(f"/api/public/chatbots/{chatbot['public_key']}/config")
     assert res.status_code == 200
     assert res.json()["name"] == "Support Bot"
+    assert res.json()["widget_token"]
     assert client.get("/api/public/chatbots/cb_nope/config").status_code == 404
+
+
+def test_widget_chat_requires_valid_token(client, chatbot):
+    path = f"/api/public/chatbots/{chatbot['public_key']}/chat"
+    body = {"message": "hello", "visitor_id": "token-check"}
+    assert client.post(path, json=body).status_code == 401
+    token = client.get(f"/api/public/chatbots/{chatbot['public_key']}/config").json()["widget_token"]
+    assert client.post(path, json=body, headers={"X-Widget-Token": token}).status_code == 200
+    assert client.post(path, json=body, headers={"X-Widget-Token": "invalid"}).status_code == 401
 
 
 def test_chat_uses_knowledge_and_saves_history(client, auth, chatbot):
@@ -36,9 +55,11 @@ def test_chat_uses_knowledge_and_saves_history(client, auth, chatbot):
     detail = client.get(f"/api/conversations/{body['conversation_id']}", headers=auth).json()
     assert [m["role"] for m in detail["messages"]] == ["user", "assistant", "user", "assistant"]
 
+    token = client.get(f"/api/public/chatbots/{chatbot['public_key']}/config").json()["widget_token"]
     history = client.get(
         f"/api/public/chatbots/{chatbot['public_key']}/conversations/{body['conversation_id']}",
         params={"visitor_id": "visitor-1"},
+        headers={"X-Widget-Token": token},
     )
     assert len(history.json()) == 4
 
@@ -68,10 +89,12 @@ def test_booking_tool_requires_integration(client, auth, chatbot):
 
 
 def test_streaming(client, chatbot):
+    token = client.get(f"/api/public/chatbots/{chatbot['public_key']}/config").json()["widget_token"]
     with client.stream(
         "POST",
         f"/api/public/chatbots/{chatbot['public_key']}/chat/stream",
         json={"message": "hi", "visitor_id": "v"},
+        headers={"X-Widget-Token": token},
     ) as res:
         events = [json.loads(line[6:]) for line in res.iter_lines() if line.startswith("data: ")]
     assert events[0]["type"] == "start"
@@ -87,10 +110,12 @@ def test_streaming_empty_model_reply_is_not_blank(client, chatbot, monkeypatch):
 
     monkeypatch.setattr("app.ai.engine.get_provider", lambda *_args, **_kwargs: EmptyProvider())
 
+    token = client.get(f"/api/public/chatbots/{chatbot['public_key']}/config").json()["widget_token"]
     with client.stream(
         "POST",
         f"/api/public/chatbots/{chatbot['public_key']}/chat/stream",
         json={"message": "hi", "visitor_id": "empty-provider"},
+        headers={"X-Widget-Token": token},
     ) as res:
         events = [json.loads(line[6:]) for line in res.iter_lines() if line.startswith("data: ")]
 
@@ -106,6 +131,35 @@ def test_domain_allow_list(client, auth, chatbot):
     assert _chat(client, key, "hi", origin="https://shop.com").status_code == 200
     assert _chat(client, key, "hi", origin="https://www.shop.com").status_code == 200
     assert _chat(client, key, "hi", origin="https://evil.com").status_code == 403
+
+
+def test_empty_domain_allow_list_is_denied_outside_development(client, chatbot, monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "app_env", "production")
+    response = client.get(
+        f"/api/public/chatbots/{chatbot['public_key']}/config",
+        headers={"origin": "https://shop.example"},
+    )
+    assert response.status_code == 403
+
+
+def test_per_chatbot_quota_returns_polite_http_429(client, chatbot, monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "chatbot_daily_message_quota", 1)
+    key = chatbot["public_key"]
+    first = _chat(client, key, "hello quota")
+    assert first.status_code == 200
+
+    token = client.get(f"/api/public/chatbots/{key}/config").json()["widget_token"]
+    response = client.post(
+        f"/api/public/chatbots/{key}/chat/stream",
+        json={"message": "second message", "visitor_id": "quota-visitor"},
+        headers={"X-Widget-Token": token},
+    )
+    assert response.status_code == 429
+    assert "daily message limit" in response.json()["detail"]
 
 
 def test_inactive_bot_and_validation(client, auth, chatbot):
