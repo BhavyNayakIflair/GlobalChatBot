@@ -110,12 +110,15 @@ def test_lead_notification_enqueues_background_jobs(client, auth, chatbot):
     )
 
     # Trigger lead capture
+    config = client.get(f"/api/public/chatbots/{chatbot['public_key']}/config")
+    assert config.status_code == 200
     res = client.post(
         f"/api/public/chatbots/{chatbot['public_key']}/chat",
         json={
             "message": "My name is Alice and my email is alice@example.com, please contact me",
             "visitor_id": "vis-alice",
         },
+        headers={"X-Widget-Token": config.json()["widget_token"]},
     )
     assert res.status_code == 200
 

@@ -37,8 +37,11 @@ class Settings(BaseSettings):
     nvidia_base_url: str | None = "https://integrate.api.nvidia.com/v1"
     nvidia_model: str = "nvidia/nemotron-3.5-bolt-e4b"
     nvidia_enable_thinking: bool = True
+    nvidia_rerank_api_key: str = ""
+    nvidia_rerank_base_url: str = "https://ai.api.nvidia.com/v1"
     nvidia_parse_model: str = "nvidia/nemotron-3.5-parse"
     nvidia_rerank_model: str = "nvidia/nemotron-3.5-rerank-8b"
+    reranker_provider: str = "keyword"
 
     anthropic_api_key: str = ""
     anthropic_base_url: str | None = None
@@ -95,7 +98,12 @@ class Settings(BaseSettings):
     turnstile_secret_key: str = ""
 
     @field_validator(
-        "default_llm_model", "default_llm_provider", "embedding_provider", "embedding_model", mode="before"
+        "default_llm_model",
+        "default_llm_provider",
+        "embedding_provider",
+        "embedding_model",
+        "reranker_provider",
+        mode="before",
     )
     @classmethod
     def _empty_to_default(cls, value, info):
@@ -104,7 +112,13 @@ class Settings(BaseSettings):
         return value
 
     @field_validator(
-        "openai_base_url", "nvidia_base_url", "embedding_base_url", "anthropic_base_url", "gemini_base_url", mode="before"
+        "openai_base_url",
+        "nvidia_base_url",
+        "nvidia_rerank_base_url",
+        "embedding_base_url",
+        "anthropic_base_url",
+        "gemini_base_url",
+        mode="before",
     )
     @classmethod
     def _empty_to_none(cls, value):

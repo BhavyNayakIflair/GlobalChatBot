@@ -29,6 +29,34 @@ def test_validate_https_url_rejects_private_dns_result(monkeypatch):
         safe_http.validate_https_url("https://public.example")
 
 
+def test_pinned_backend_connects_to_the_validated_ip(monkeypatch):
+    connected = []
+
+    class FakeSocket:
+        def settimeout(self, _timeout):
+            pass
+
+        def setsockopt(self, *_option):
+            pass
+
+        def connect(self, address):
+            connected.append(address)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(
+        safe_http.socket,
+        "getaddrinfo",
+        lambda *_args, **_kwargs: [(2, 1, 6, "", ("93.184.216.34", 443))],
+    )
+    monkeypatch.setattr(safe_http.socket, "socket", lambda *_args: FakeSocket())
+
+    safe_http._PinnedBackend().connect_tcp("public.example", 443, timeout=1)
+
+    assert connected == [("93.184.216.34", 443)]
+
+
 def test_redirect_is_validated_before_following_request(monkeypatch):
     monkeypatch.setattr(safe_http, "_public_addresses", lambda *_args: [(2, ("93.184.216.34", 443))])
     requests = []

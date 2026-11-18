@@ -12,12 +12,13 @@ from collections import Counter
 from html.parser import HTMLParser
 from typing import Protocol
 
+import httpx
 from sqlalchemy import Float, func, or_, select, text
 from sqlalchemy.orm import Session
 
 from app.ai.embeddings import Embedder, get_embedder
 from app.core.config import settings
-from app.core.safe_http import safe_request
+from app.core.safe_http import UnsafeURLError, safe_request
 from app.models import KnowledgeChunk, KnowledgeDocument
 
 logger = logging.getLogger(__name__)
@@ -364,6 +365,53 @@ class DefaultReranker:
         return [chunk for _, chunk in scored]
 
 
+class NvidiaReranker:
+    """Optional NVIDIA NIM reranker; failures are logged and fall back to keyword ranking."""
+
+    def __init__(self):
+        self.fallback = DefaultReranker()
+
+    def rerank(self, query: str, chunks: list[KnowledgeChunk]) -> list[KnowledgeChunk]:
+        if not chunks:
+            return []
+        api_key = settings.nvidia_rerank_api_key or settings.nvidia_api_key
+        url = (
+            f"{settings.nvidia_rerank_base_url.rstrip('/')}/retrieval/nvidia/"
+            f"{settings.nvidia_rerank_model.removeprefix('nvidia/')}/reranking"
+        )
+        try:
+            response = safe_request(
+                "POST",
+                url,
+                headers={"Authorization": f"Bearer {api_key}"},
+                json={
+                    "model": settings.nvidia_rerank_model,
+                    "query": {"text": query},
+                    "passages": [{"text": chunk.content} for chunk in chunks],
+                    "truncate": "END",
+                },
+                timeout=15,
+                max_bytes=1024 * 1024,
+            )
+            result = response.json()
+            rankings = result.get("rankings") if isinstance(result, dict) else None
+            if not isinstance(rankings, list):
+                raise ValueError("NVIDIA rerank response did not contain rankings.")
+            ranked_indices = []
+            for item in rankings:
+                if not isinstance(item, dict):
+                    raise ValueError("NVIDIA rerank response contained an invalid ranking.")
+                index = item.get("index")
+                if isinstance(index, int) and 0 <= index < len(chunks) and index not in ranked_indices:
+                    ranked_indices.append(index)
+            if len(ranked_indices) != len(chunks):
+                raise ValueError("NVIDIA rerank response contained incomplete passage rankings.")
+            return [chunks[index] for index in ranked_indices]
+        except (httpx.HTTPError, UnsafeURLError, ValueError, TypeError, KeyError):
+            logger.exception("NVIDIA reranker failed; using keyword reranking")
+            return self.fallback.rerank(query, chunks)
+
+
 class HybridRetriever:
     """Reciprocal rank fusion (RRF) of vector and FTS/BM25 results with reranking hook."""
 
@@ -397,5 +445,12 @@ def get_retriever() -> Retriever:
         return fts
     if mode == "vector":
         return VectorRetriever(embedder)
-    return HybridRetriever([VectorRetriever(embedder), fts])
-
+    if settings.reranker_provider == "nvidia":
+        if not (settings.nvidia_rerank_api_key or settings.nvidia_api_key):
+            raise RuntimeError("RERANKER_PROVIDER=nvidia requires NVIDIA_RERANK_API_KEY or NVIDIA_API_KEY.")
+        reranker = NvidiaReranker()
+    elif settings.reranker_provider == "keyword":
+        reranker = DefaultReranker()
+    else:
+        raise ValueError(f"Unsupported RERANKER_PROVIDER: {settings.reranker_provider}")
+    return HybridRetriever([VectorRetriever(embedder), fts], reranker=reranker)

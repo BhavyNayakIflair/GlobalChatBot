@@ -30,7 +30,10 @@ logger = logging.getLogger(__name__)
 
 def _origin_host(request: Request) -> str | None:
     origin = request.headers.get("origin") or request.headers.get("referer")
-    return urlparse(origin).hostname if origin else None
+    try:
+        return urlparse(origin).hostname if origin else None
+    except ValueError:
+        return None
 
 
 def _domain_allowed(chatbot: Chatbot, host: str | None) -> bool:
@@ -104,8 +107,15 @@ def _verify_turnstile(body: ChatRequest, request: Request) -> None:
             status.HTTP_503_SERVICE_UNAVAILABLE,
             "The security check is temporarily unavailable. Please try again.",
         ) from None
+    if not isinstance(result, dict):
+        logger.error("Turnstile verification returned an invalid response")
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "The security check is temporarily unavailable. Please try again.",
+        )
     origin_host = _origin_host(request)
-    if not result.get("success") or (origin_host and result.get("hostname") != origin_host):
+    verified_host = str(result.get("hostname") or "").lower()
+    if not result.get("success") or (origin_host and verified_host != origin_host.lower()):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Please complete the security check.")
 
 
