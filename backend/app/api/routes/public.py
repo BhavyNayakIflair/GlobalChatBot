@@ -1,6 +1,7 @@
 """Unauthenticated endpoints called by the embeddable widget on customer websites."""
 
 import json
+import ipaddress
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, HTTPException, Request, status
@@ -16,12 +17,11 @@ from app.core.widget_token import generate_widget_token, verify_widget_token
 # ... (keep existing imports above)
 
 from app.core.database import SessionLocal
-from app.core.rate_limit import RateLimiter
+from app.core.rate_limit import limiter
 from app.models import Chatbot, Conversation, Message
 from app.schemas import ChatRequest, ChatResponse, MessageOut, WidgetConfig
 
 router = APIRouter(prefix="/public", tags=["public widget"])
-limiter = RateLimiter(settings.rate_limit_per_minute)
 
 
 def _origin_host(request: Request) -> str | None:
@@ -32,12 +32,49 @@ def _origin_host(request: Request) -> str | None:
 def _domain_allowed(chatbot: Chatbot, host: str | None) -> bool:
     allowed = chatbot.allowed_domains or []
     if not allowed:
-        return True
+        return settings.app_env == "development"
     if host is None:
         return False
     if host in ("localhost", "127.0.0.1"):
         return settings.app_env == "development" or host in allowed
     return any(host == d or (d.startswith("*.") and host.endswith(d[1:])) or host.endswith("." + d) for d in allowed)
+
+
+def _client_ip(request: Request) -> str:
+    peer = request.client.host if request.client else "unknown"
+    try:
+        peer_ip = ipaddress.ip_address(peer)
+    except ValueError:
+        return peer
+
+    trusted = []
+    for value in settings.trusted_proxy_ips:
+        try:
+            trusted.append(ipaddress.ip_network(value, strict=False))
+        except ValueError:
+            continue
+    if not any(peer_ip in network for network in trusted):
+        return str(peer_ip)
+
+    forwarded = request.headers.get("x-forwarded-for", "")
+    chain = [part.strip() for part in forwarded.split(",") if part.strip()]
+    try:
+        addresses = [ipaddress.ip_address(value) for value in chain]
+    except ValueError:
+        return str(peer_ip)
+    for address in reversed(addresses):
+        if not any(address in network for network in trusted):
+            return str(address)
+    return str(addresses[0]) if addresses else str(peer_ip)
+
+
+def _require_widget_token(request: Request, chatbot: Chatbot) -> str:
+    token = request.headers.get("X-Widget-Token")
+    if not token:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "A valid widget token is required")
+    if verify_widget_token(token) != chatbot.public_key:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired widget token")
+    return token
 
 
 def load_public_chatbot(db: Session, public_key: str, request: Request) -> Chatbot:
@@ -49,10 +86,9 @@ def load_public_chatbot(db: Session, public_key: str, request: Request) -> Chatb
     return chatbot
 
 
-def _check_message(body: ChatRequest, request: Request, session_token: str | None = None) -> str:
-    client = request.client.host if request.client else "unknown"
-    session_id = session_token or body.visitor_id
-    if not limiter.allow(f"{client}:{session_id}"):
+def _check_message(body: ChatRequest, request: Request, chatbot: Chatbot) -> str:
+    client = _client_ip(request)
+    if not limiter.allow(f"{chatbot.public_key}:{client}"):
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many messages, please slow down")
     text = body.message.strip()
     if not text or len(text) > settings.max_message_length:
@@ -97,11 +133,7 @@ def widget_config(public_key: str, request: Request, db: DB):
 def conversation_history(public_key: str, conversation_id: str, visitor_id: str, request: Request, db: DB):
     """Restore the chat when the visitor navigates to another page."""
     chatbot = load_public_chatbot(db, public_key, request)
-    token = request.headers.get("X-Widget-Token")
-    if token:
-        verified_key = verify_widget_token(token)
-        if verified_key != chatbot.public_key:
-            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid widget token")
+    _require_widget_token(request, chatbot)
 
     conversation = db.get(Conversation, conversation_id)
     if not conversation or conversation.chatbot_id != chatbot.id or conversation.visitor_id != visitor_id:
@@ -120,13 +152,9 @@ def conversation_history(public_key: str, conversation_id: str, visitor_id: str,
 async def chat(public_key: str, body: ChatRequest, request: Request, db: DB):
     """Non-streaming chat, handy for server-to-server integrations and simple clients."""
     chatbot = load_public_chatbot(db, public_key, request)
-    token = request.headers.get("X-Widget-Token")
-    if token:
-        verified_key = verify_widget_token(token)
-        if verified_key != chatbot.public_key:
-            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid widget token")
+    _require_widget_token(request, chatbot)
 
-    text = _check_message(body, request, session_token=token)
+    text = _check_message(body, request, chatbot)
     conversation = _get_or_create_conversation(db, chatbot, body, request)
     reply, done = "", {}
     async for event in ChatEngine(db, chatbot, conversation).astream_reply(text):
@@ -143,13 +171,9 @@ async def chat(public_key: str, body: ChatRequest, request: Request, db: DB):
 async def chat_stream(public_key: str, body: ChatRequest, request: Request, db: DB):
     """Server-Sent Events stream used by the website widget."""
     chatbot = load_public_chatbot(db, public_key, request)
-    token = request.headers.get("X-Widget-Token")
-    if token:
-        verified_key = verify_widget_token(token)
-        if verified_key != chatbot.public_key:
-            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid widget token")
+    _require_widget_token(request, chatbot)
 
-    text = _check_message(body, request, session_token=token)
+    text = _check_message(body, request, chatbot)
     conversation = _get_or_create_conversation(db, chatbot, body, request)
     chatbot_id, conversation_id = chatbot.id, conversation.id
 

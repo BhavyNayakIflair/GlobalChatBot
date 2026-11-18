@@ -110,7 +110,7 @@ class ChatEngine:
     def stream_reply(self, user_text: str) -> Iterator[dict]:
         """Yield widget events: {"type": "delta"|"tool"|"done"|"error", ...}."""
         if self.chatbot.tenant_id:
-            check_tenant_quota(self.db, self.chatbot.tenant_id)
+            check_tenant_quota(self.db, self.chatbot.tenant_id, self.chatbot.id)
 
         self.db.add(Message(conversation_id=self.conversation.id, role="user", content=user_text))
         self.db.commit()
@@ -213,7 +213,7 @@ class ChatEngine:
     async def astream_reply(self, user_text: str) -> AsyncIterator[dict]:
         """Asynchronous reply stream for non-blocking ASGI streaming responses."""
         if self.chatbot.tenant_id:
-            check_tenant_quota(self.db, self.chatbot.tenant_id)
+            check_tenant_quota(self.db, self.chatbot.tenant_id, self.chatbot.id)
 
         self.db.add(Message(conversation_id=self.conversation.id, role="user", content=user_text))
         self.db.commit()
