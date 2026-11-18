@@ -34,6 +34,7 @@ def test_widget_chat_requires_valid_token(client, chatbot):
     assert client.post(path, json=body).status_code == 401
     token = client.get(f"/api/public/chatbots/{chatbot['public_key']}/config").json()["widget_token"]
     assert client.post(path, json=body, headers={"X-Widget-Token": token}).status_code == 200
+    assert client.post(path, json=body, headers={"Authorization": f"Bearer {token}"}).status_code == 200
     assert client.post(path, json=body, headers={"X-Widget-Token": "invalid"}).status_code == 401
 
 

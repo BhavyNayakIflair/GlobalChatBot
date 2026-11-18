@@ -46,7 +46,7 @@ def test_widget_cors_is_open_but_admin_cors_is_restricted():
 
     middleware = RouteAwareCORSMiddleware(app, admin_origins=["https://admin.example"], development=False)
 
-    async def run(path, origin):
+    async def run(path, origin=None):
         messages = []
 
         async def send(message):
@@ -59,7 +59,7 @@ def test_widget_cors_is_open_but_admin_cors_is_restricted():
             "type": "http",
             "method": "GET",
             "path": path,
-            "headers": [(b"origin", origin.encode())],
+            "headers": [(b"origin", origin.encode())] if origin else [],
         }
         await middleware(scope, receive, send)
         return messages[0]
@@ -67,10 +67,13 @@ def test_widget_cors_is_open_but_admin_cors_is_restricted():
     widget = asyncio.run(run("/api/public/chatbots/key/config", "https://customer.example"))
     admin = asyncio.run(run("/api/chatbots", "https://evil.example"))
     allowed_admin = asyncio.run(run("/api/chatbots", "https://admin.example"))
+    widget_asset = asyncio.run(run("/widget/chatbot-widget.js"))
 
     widget_headers = dict(widget["headers"])
     admin_headers = dict(admin["headers"])
     allowed_headers = dict(allowed_admin["headers"])
+    widget_asset_headers = dict(widget_asset["headers"])
     assert widget_headers[b"access-control-allow-origin"] == b"*"
     assert b"access-control-allow-origin" not in admin_headers
     assert allowed_headers[b"access-control-allow-origin"] == b"https://admin.example"
+    assert widget_asset_headers[b"cache-control"] == b"no-cache, must-revalidate"

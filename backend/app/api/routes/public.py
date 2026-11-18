@@ -76,12 +76,21 @@ def _client_ip(request: Request) -> str:
 
 
 def _require_widget_token(request: Request, chatbot: Chatbot) -> str:
-    token = request.headers.get("X-Widget-Token")
-    if not token:
+    candidates = [request.headers.get("X-Widget-Token")]
+    authorization = request.headers.get("Authorization", "")
+    scheme, _, bearer_token = authorization.partition(" ")
+    if scheme.lower() == "bearer":
+        candidates.append(bearer_token.strip())
+
+    tokens = [token for token in candidates if token]
+    if not tokens:
+        logger.info("Widget request missing token for chatbot %s", chatbot.id)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "A valid widget token is required")
-    if verify_widget_token(token) != chatbot.public_key:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired widget token")
-    return token
+    for token in tokens:
+        if verify_widget_token(token) == chatbot.public_key:
+            return token
+    logger.info("Widget request has invalid or expired token for chatbot %s", chatbot.id)
+    raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired widget token")
 
 
 def _verify_turnstile(body: ChatRequest, request: Request) -> None:

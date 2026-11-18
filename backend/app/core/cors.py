@@ -33,12 +33,13 @@ class RouteAwareCORSMiddleware:
 
         headers = Headers(scope=scope)
         origin = headers.get("origin")
-        if not origin:
+        widget = self._is_widget_path(scope.get("path", ""))
+        widget_asset = scope.get("path", "").startswith("/widget/")
+        if not origin and not widget_asset:
             await self.app(scope, receive, send)
             return
 
-        widget = self._is_widget_path(scope.get("path", ""))
-        allowed = widget or self._allowed_admin_origin(origin)
+        allowed = widget or (origin is not None and self._allowed_admin_origin(origin))
         is_preflight = scope["method"] == "OPTIONS" and headers.get("access-control-request-method")
         if is_preflight and not allowed:
             await Response(status_code=400)(scope, receive, send)
@@ -57,10 +58,13 @@ class RouteAwareCORSMiddleware:
             return
 
         async def send_with_cors(message):
-            if allowed and message["type"] == "http.response.start":
+            if message["type"] == "http.response.start":
                 response_headers = MutableHeaders(scope=message)
-                response_headers["Access-Control-Allow-Origin"] = "*" if widget else origin
-                response_headers.add_vary_header("Origin")
+                if widget_asset:
+                    response_headers["Cache-Control"] = "no-cache, must-revalidate"
+                if allowed and origin:
+                    response_headers["Access-Control-Allow-Origin"] = "*" if widget else origin
+                    response_headers.add_vary_header("Origin")
             await send(message)
 
         await self.app(scope, receive, send_with_cors)

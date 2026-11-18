@@ -73,7 +73,11 @@ export function createChatApi({ apiUrl, botKey }) {
     const send = () =>
       checkedRequest(path, {
         ...options,
-        headers: { ...options.headers, 'X-Widget-Token': widgetToken },
+        headers: {
+          ...options.headers,
+          Authorization: `Bearer ${widgetToken}`,
+          'X-Widget-Token': widgetToken,
+        },
       })
     try {
       return await send()

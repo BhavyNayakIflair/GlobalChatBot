@@ -6,6 +6,7 @@ from app.ai.tools import builtin_tools
 from app.api.deps import DB, CurrentUser, OwnedChatbot
 from app.core.config import settings
 from app.core.security import generate_public_key
+from app.core.widget_assets import widget_script_url
 from app.models import Chatbot
 from app.models.chatbot import DEFAULT_THEME
 from app.schemas import ChatbotCreate, ChatbotOut, ChatbotUpdate
@@ -107,8 +108,9 @@ def delete_chatbot(chatbot: OwnedChatbot, db: DB):
 def embed_code(chatbot: OwnedChatbot):
     """The snippet a customer pastes into their website."""
     base = settings.public_base_url.rstrip("/")
+    script_url = widget_script_url(base)
     snippet = (
-        f'<script src="{base}/widget/chatbot-widget.js" '
+        f'<script src="{script_url}" '
         f'data-bot-key="{chatbot.public_key}" data-api-url="{base}" defer></script>'
     )
     return {"snippet": snippet, "public_key": chatbot.public_key, "api_url": base}

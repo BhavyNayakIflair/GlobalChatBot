@@ -15,12 +15,20 @@ def test_crud(client, auth, chatbot):
 
     embed = client.get(f"/api/chatbots/{chatbot['id']}/embed", headers=auth).json()
     assert chatbot["public_key"] in embed["snippet"]
+    assert "/widget/chatbot-widget.js?v=" in embed["snippet"]
 
     rotated = client.post(f"/api/chatbots/{chatbot['id']}/rotate-key", headers=auth).json()
     assert rotated["public_key"] != chatbot["public_key"]
 
     assert client.delete(f"/api/chatbots/{chatbot['id']}", headers=auth).status_code == 204
     assert client.get("/api/chatbots", headers=auth).json() == []
+
+
+def test_demo_uses_versioned_widget_bundle_and_is_not_cached(client, chatbot):
+    response = client.get(f"/demo/{chatbot['public_key']}")
+    assert response.status_code == 200
+    assert "/widget/chatbot-widget.js?v=" in response.text
+    assert response.headers["cache-control"] == "no-store"
 
 
 def test_options(client, auth):
