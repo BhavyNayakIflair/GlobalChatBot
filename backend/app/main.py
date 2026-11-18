@@ -3,13 +3,13 @@ import logging
 from pathlib import Path
 
 from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.ai.providers import resolve_provider_name
 from app.api import api_router
 from app.core.config import settings
+from app.core.cors import RouteAwareCORSMiddleware
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("app")
@@ -18,40 +18,19 @@ WIDGET_DIST = Path(__file__).resolve().parents[2] / "frontend" / "widget" / "dis
 
 app = FastAPI(title=settings.app_name, version="1.0.0")
 
-# The widget runs on arbitrary customer domains, so CORS is open; per-chatbot domain allow-lists
-# are enforced in the public routes. Admin endpoints use bearer tokens, not cookies.
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=False,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
 app.include_router(api_router)
+app.add_middleware(
+    RouteAwareCORSMiddleware,
+    admin_origins=settings.admin_cors_origins,
+    development=settings.app_env == "development",
+)
 
 if WIDGET_DIST.is_dir():
     app.mount("/widget", StaticFiles(directory=WIDGET_DIST), name="widget")
 else:
     logger.warning("Widget bundle not found at %s. Run `npm run build` in frontend/widget.", WIDGET_DIST)
 
-# After logging LLM provider
-# After logging LLM provider
 logger.info("LLM provider: %s (model %s)", resolve_provider_name(None), settings.default_llm_model)
-
-# Validate production settings (will raise if insecure defaults are used)
-settings.validate_production_settings()
-
-# Apply admin‑only CORS if origins are configured
-if settings.admin_cors_origins:
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=settings.admin_cors_origins,
-        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-        allow_headers=["*"],
-        allow_credentials=True,
-    )
-
 
 # Validate production settings (will raise if insecure defaults are used)
 settings.validate_production_settings()

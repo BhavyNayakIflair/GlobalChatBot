@@ -20,6 +20,7 @@ from app.core.database import SessionLocal
 from app.core.rate_limit import limiter
 from app.models import Chatbot, Conversation, Message
 from app.schemas import ChatRequest, ChatResponse, MessageOut, WidgetConfig
+from app.services.usage import check_tenant_quota
 
 router = APIRouter(prefix="/public", tags=["public widget"])
 
@@ -174,6 +175,8 @@ async def chat_stream(public_key: str, body: ChatRequest, request: Request, db: 
     _require_widget_token(request, chatbot)
 
     text = _check_message(body, request, chatbot)
+    if chatbot.tenant_id:
+        check_tenant_quota(db, chatbot.tenant_id, chatbot.id)
     conversation = _get_or_create_conversation(db, chatbot, body, request)
     chatbot_id, conversation_id = chatbot.id, conversation.id
 
