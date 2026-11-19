@@ -53,6 +53,9 @@ alembic upgrade head            # create tables + enable pgvector
 python -m scripts.seed          # demo login + demo chatbot (prints the demo page URL)
 uvicorn app.main:app --reload   # http://localhost:8000  (API docs: /docs)
 
+# If Redis is running/configured, run the background job worker in another terminal:
+#   cd backend && source venv/bin/activate && python -m app.worker
+
 # NVIDIA NIM (optional): create a new key in NVIDIA Build and put it only in backend/.env.
 # Never store API keys in source files or expose them in frontend code.
 # Nemotron 3.5 Parse is for document-image parsing, not chat generation.
@@ -101,6 +104,7 @@ For production, do not use NVIDIA trial inference as an SLA-backed service: moni
 - `CHATBOT_DAILY_MESSAGE_QUOTA` sets the daily generated-message cap per bot (default `1000`). Tenant daily and monthly quotas also apply.
 - Optionally enable Cloudflare Turnstile by setting both `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` in `backend/.env`. If enabled, widget chat requests require a valid challenge; leave both blank to disable.
 - Knowledge URL ingestion, custom API tools and CRM webhooks use the shared outbound HTTPS client. It rejects non-public DNS results, pins the checked address for the connection, validates each ingestion redirect before following it, disallows redirects for credentialed POSTs, and caps response bodies at 5 MiB. Configured endpoints must use HTTPS on port 443.
+- CRM webhook deliveries are queued when Redis is available, so keep the `worker` service running (included in `docker compose up --build`). A lead webhook is sent only after the chatbot captures a lead; the request includes the configured secret in `X-Webhook-Secret`. For n8n, use the Production URL and activate the workflow, or use the Test URL while **Listen for test event** is running.
 - To use NVIDIA's hosted reranker for hybrid retrieval, set `RERANKER_PROVIDER=nvidia` and provide `NVIDIA_RERANK_API_KEY` (or a key with reranker access in `NVIDIA_API_KEY`). It calls NVIDIA's reranking endpoint; on a logged provider/API error it falls back to the local keyword reranker. The Parse model is not yet integrated into document uploads.
 
 Tests: `cd backend && venv/bin/python -m pytest` (SQLite + mock LLM, no services needed).

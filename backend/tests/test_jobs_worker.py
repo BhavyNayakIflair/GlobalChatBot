@@ -130,3 +130,31 @@ def test_lead_notification_enqueues_background_jobs(client, auth, chatbot):
         ).all()
         assert len(jobs) >= 1
         assert jobs[0].payload["payload"]["lead"]["email"] == "alice@example.com"
+
+
+def test_crm_webhook_sends_shared_secret_header(monkeypatch):
+    from app.integrations import crm
+
+    requests = []
+    monkeypatch.setattr(
+        crm,
+        "safe_request",
+        lambda method, url, **kwargs: requests.append((method, url, kwargs)),
+    )
+    payload = {"event": "lead.created", "lead": {"email": "alice@example.com"}}
+
+    assert crm.push_lead(
+        {"url": "https://hooks.example/lead", "secret": "shared-secret"},
+        payload,
+    )
+    assert requests == [
+        (
+            "POST",
+            "https://hooks.example/lead",
+            {
+                "json": payload,
+                "headers": {"X-Webhook-Secret": "shared-secret"},
+                "timeout": 10,
+            },
+        )
+    ]
