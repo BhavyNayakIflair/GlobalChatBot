@@ -68,6 +68,13 @@ export function createChatApi({ apiUrl, botKey }) {
     return res
   }
 
+  async function getConfig() {
+    const config = await (await checkedRequest('/config')).json()
+    widgetToken = config.widget_token
+    turnstileSiteKey = config.turnstile_site_key
+    return config
+  }
+
   async function requestWidget(path, options = {}) {
     if (!widgetToken) await getConfig()
     const send = () =>
@@ -90,12 +97,7 @@ export function createChatApi({ apiUrl, botKey }) {
   }
 
   return {
-    async getConfig() {
-      const config = await (await checkedRequest('/config')).json()
-      widgetToken = config.widget_token
-      turnstileSiteKey = config.turnstile_site_key
-      return config
-    },
+    getConfig,
 
     async getHistory(conversationId, visitorId) {
       const qs = new URLSearchParams({ visitor_id: visitorId })
