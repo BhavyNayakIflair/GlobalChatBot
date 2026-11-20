@@ -1,6 +1,7 @@
 import { Bot, LayoutDashboard, LogOut, MessageSquare, Settings, Users } from 'lucide-react'
 import { NavLink, Navigate, Outlet } from 'react-router-dom'
-import { useAuth } from '../context/AuthContext'
+import { useAuth } from '../context/AuthContext';
+import { useState } from 'react'
 
 const NAV = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
@@ -18,7 +19,21 @@ export default function DashboardLayout() {
 
   return (
     <div className="layout">
-      <aside className="sidebar">
+      {/* Mobile header */}
+      <header className="mobile-header">
+        <button
+          type="button"
+          className="btn-icon hamburger"
+          onClick={() => setSidebarOpen(!sidebarOpen)}
+          aria-label="Toggle navigation"
+        >
+          <span className="bar"></span>
+          <span className="bar"></span>
+          <span className="bar"></span>
+        </button>
+        <h1 className="app-title">Global Chatbot</h1>
+      </header>
+      <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
         <div className="brand">
           <Bot size={22} /> Global Chatbot
         </div>
