@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timedelta, timezone
 
 from app.ai.knowledge import chunk_text, html_to_text
 
@@ -105,6 +106,88 @@ def test_lead_capture_tool(client, auth, chatbot):
     assert leads[0]["email"] == "jane@example.com"
     assert client.get("/api/dashboard/stats", headers=auth).json()["leads"] == 1
     assert "jane@example.com" in client.get("/api/leads/export", headers=auth).text
+
+
+def test_dashboard_analytics_uses_complete_tenant_counts_and_utc_days(client, auth, chatbot):
+    from app.core.database import SessionLocal
+    from app.models import Conversation, Lead
+
+    inactive = client.post(
+        "/api/chatbots",
+        json={"name": "Paused Bot", "is_active": False},
+        headers=auth,
+    )
+    assert inactive.status_code == 201
+
+    other_registration = client.post(
+        "/api/auth/register",
+        json={
+            "company_name": "Other Inc",
+            "full_name": "Other Owner",
+            "email": "other@example.com",
+            "password": "password123",
+        },
+    )
+    assert other_registration.status_code == 201
+    other_auth = {"Authorization": f"Bearer {other_registration.json()['access_token']}"}
+    other_bot = client.post("/api/chatbots", json={"name": "Other Tenant Bot"}, headers=other_auth)
+    assert other_bot.status_code == 201
+
+    now = datetime.now(timezone.utc)
+    with SessionLocal() as db:
+        for index in range(11):
+            db.add(
+                Conversation(
+                    chatbot_id=chatbot["id"],
+                    visitor_id=f"visitor-{index}",
+                    created_at=now - timedelta(minutes=index),
+                )
+            )
+        db.add(
+            Conversation(
+                chatbot_id=chatbot["id"],
+                visitor_id="visitor-yesterday",
+                created_at=now - timedelta(days=1, hours=1),
+            )
+        )
+        db.add(
+            Lead(chatbot_id=chatbot["id"], name="Today lead", created_at=now - timedelta(minutes=5))
+        )
+        db.add(
+            Lead(chatbot_id=chatbot["id"], name="Yesterday lead", created_at=now - timedelta(days=1, hours=1))
+        )
+        db.add(
+            Conversation(
+                chatbot_id=other_bot.json()["id"],
+                visitor_id="other-tenant-visitor",
+                created_at=now - timedelta(minutes=1),
+            )
+        )
+        db.commit()
+
+    stats = client.get("/api/dashboard/stats", headers=auth)
+    assert stats.status_code == 200
+    assert stats.json() == {
+        "chatbots": 2,
+        "active_chatbots": 1,
+        "conversations": 12,
+        "messages": 0,
+        "leads": 2,
+    }
+
+    response = client.get("/api/dashboard/analytics?days=7", headers=auth)
+    assert response.status_code == 200
+    analytics = response.json()
+    assert analytics["days"] == 7
+    assert len(analytics["daily"]) == 7
+    assert analytics["daily"][-1]["date"] == analytics["end_date"]
+    assert analytics["total_conversations"] == 12
+    assert analytics["total_leads"] == 2
+    assert sum(day["conversations"] for day in analytics["daily"]) == 12
+    assert sum(day["leads"] for day in analytics["daily"]) == 2
+    assert analytics["daily"][-1]["conversations"] == 11
+    assert analytics["daily"][-1]["leads"] == 1
+    assert client.get("/api/dashboard/analytics?days=14", headers=auth).status_code == 422
 
 
 def test_booking_tool_requires_integration(client, auth, chatbot):

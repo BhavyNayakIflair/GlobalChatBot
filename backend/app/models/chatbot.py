@@ -18,6 +18,7 @@ DEFAULT_THEME = {
     "color_scheme": "light",  # light | dark | auto (follow visitor's OS)
     "avatar_url": "",
     "launcher_text": "",
+    "text_animation": "stream",
 }
 
 

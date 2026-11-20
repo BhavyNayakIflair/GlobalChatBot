@@ -202,6 +202,48 @@ function GeneralTab({ bot, onSaved }) {
   )
 }
 
+const PREVIEW_REPLY = 'I’m here to help!'
+
+function AppearanceReplyPreview({ animation }) {
+  const [frame, setFrame] = useState(() => {
+    if (!['typewriter', 'scramble'].includes(animation) || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      return PREVIEW_REPLY
+    }
+    return animation === 'typewriter' ? '' : PREVIEW_REPLY.replace(/[^\s]/g, '·')
+  })
+
+  useEffect(() => {
+    if (!['typewriter', 'scramble'].includes(animation) || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      return undefined
+    }
+
+    const characters = Array.from(PREVIEW_REPLY)
+    if (animation === 'typewriter') {
+      let revealed = 0
+      const intervalId = window.setInterval(() => {
+        revealed = Math.min(characters.length, revealed + 1)
+        setFrame(characters.slice(0, revealed).join(''))
+        if (revealed === characters.length) window.clearInterval(intervalId)
+      }, 45)
+      return () => window.clearInterval(intervalId)
+    }
+
+    let revealed = 0
+    const intervalId = window.setInterval(() => {
+      revealed = Math.min(characters.length, revealed + 1)
+      setFrame(characters.map((character, index) => {
+        if (/\s/.test(character) || index < revealed) return character
+        return 'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.floor(Math.random() * 24)]
+      }).join(''))
+      if (revealed === characters.length) window.clearInterval(intervalId)
+    }, 55)
+    return () => window.clearInterval(intervalId)
+  }, [animation])
+
+  if (animation === 'fade') return <span className="preview-reply-fade">{PREVIEW_REPLY}</span>
+  return frame
+}
+
 function AppearanceTab({ bot, onSaved }) {
   const [theme, setTheme] = useState(bot.theme)
   const [status, save] = useSaver(bot, onSaved)
@@ -361,6 +403,22 @@ function AppearanceTab({ bot, onSaved }) {
               </Field>
             </div>
           </section>
+
+          <section className="appearance-section">
+            <div>
+              <h3>Reply animation</h3>
+              <p className="muted small">Choose how assistant replies appear in the chat widget.</p>
+            </div>
+            <Field label="Text effect" hint="Visitors who prefer reduced motion will see replies without animation.">
+              <select value={theme.text_animation || 'stream'} onChange={set('text_animation')}>
+                <option value="stream">Natural streaming</option>
+                <option value="typewriter">Typewriter reveal</option>
+                <option value="scramble">Scramble reveal</option>
+                <option value="fade">Fade in after reply</option>
+                <option value="none">No animation</option>
+              </select>
+            </Field>
+          </section>
         </div>
 
         <aside className="appearance-preview-column">
@@ -382,6 +440,9 @@ function AppearanceTab({ bot, onSaved }) {
             <div className="appearance-preview-body">
               <div className="preview-bubble">{bot.welcome_message || 'Hi! How can I help you today?'}</div>
               <div className="preview-bubble preview-bubble-user">Hello! 👋</div>
+              <div className="preview-bubble preview-bubble-reply">
+                <AppearanceReplyPreview key={theme.text_animation || 'stream'} animation={theme.text_animation || 'stream'} />
+              </div>
             </div>
             <div className="appearance-preview-composer"><span>Type your message…</span><span className="preview-send">➤</span></div>
             <div className="appearance-preview-launcher" style={{ background: theme.primary_color, color: theme.text_color }}>✦</div>

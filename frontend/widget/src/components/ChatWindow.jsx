@@ -44,6 +44,7 @@ export default function ChatWindow({ chat, onClose }) {
           messages={messages}
           welcome={config?.welcome_message}
           activity={activity}
+          textAnimation={config?.theme?.text_animation || 'stream'}
           suggestions={config?.suggested_questions}
           onSuggestion={sendMessage}
         />

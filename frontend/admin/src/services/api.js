@@ -80,6 +80,7 @@ export const conversationApi = {
   leads: (params) => data(api.get('/leads', { params })),
   exportLeads: (params) => data(api.get('/leads/export', { params, responseType: 'blob' })),
   stats: () => data(api.get('/dashboard/stats')),
+  analytics: (days) => data(api.get('/dashboard/analytics', { params: { days } })),
 }
 
 export default api

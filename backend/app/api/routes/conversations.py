@@ -1,5 +1,6 @@
 import csv
 import io
+from datetime import datetime, time, timedelta, timezone
 
 from fastapi import APIRouter, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
@@ -108,6 +109,12 @@ def dashboard_stats(db: DB, user: CurrentUser):
     conversation_ids = select(Conversation.id).where(Conversation.chatbot_id.in_(ids))
     return {
         "chatbots": len(ids),
+        "active_chatbots": db.scalar(
+            select(func.count()).select_from(Chatbot).where(
+                Chatbot.tenant_id == user.tenant_id,
+                Chatbot.is_active.is_(True),
+            )
+        ),
         "conversations": db.scalar(select(func.count()).select_from(Conversation).where(Conversation.chatbot_id.in_(ids))),
         "messages": db.scalar(
             select(func.count()).select_from(Message).where(
@@ -115,4 +122,64 @@ def dashboard_stats(db: DB, user: CurrentUser):
             )
         ),
         "leads": db.scalar(select(func.count()).select_from(Lead).where(Lead.chatbot_id.in_(ids))),
+    }
+
+
+@router.get("/dashboard/analytics")
+def dashboard_analytics(db: DB, user: CurrentUser, days: int = Query(30, ge=7, le=90)):
+    """Return exact UTC-day buckets for all conversations and leads in this tenant."""
+    if days not in (7, 30, 90):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "days must be one of 7, 30, or 90")
+    chatbot_ids = _tenant_chatbot_ids(db, user)
+    today = datetime.now(timezone.utc).date()
+    start_date = today - timedelta(days=days - 1)
+    start_at = datetime.combine(start_date, time.min, tzinfo=timezone.utc)
+    end_at = datetime.combine(today + timedelta(days=1), time.min, tzinfo=timezone.utc)
+
+    if db.bind.dialect.name == "postgresql":
+        conversation_day = func.date(func.timezone("UTC", Conversation.created_at))
+        lead_day = func.date(func.timezone("UTC", Lead.created_at))
+    else:
+        conversation_day = func.date(Conversation.created_at)
+        lead_day = func.date(Lead.created_at)
+
+    conversation_counts = db.execute(
+        select(conversation_day, func.count(Conversation.id))
+        .where(
+            Conversation.chatbot_id.in_(chatbot_ids),
+            Conversation.created_at >= start_at,
+            Conversation.created_at < end_at,
+        )
+        .group_by(conversation_day)
+    ).all()
+    lead_counts = db.execute(
+        select(lead_day, func.count(Lead.id))
+        .where(
+            Lead.chatbot_id.in_(chatbot_ids),
+            Lead.created_at >= start_at,
+            Lead.created_at < end_at,
+        )
+        .group_by(lead_day)
+    ).all()
+
+    conversations_by_day = {str(day): count for day, count in conversation_counts}
+    leads_by_day = {str(day): count for day, count in lead_counts}
+    daily = []
+    for offset in range(days):
+        day = (start_date + timedelta(days=offset)).isoformat()
+        daily.append(
+            {
+                "date": day,
+                "conversations": conversations_by_day.get(day, 0),
+                "leads": leads_by_day.get(day, 0),
+            }
+        )
+
+    return {
+        "days": days,
+        "start_date": start_date.isoformat(),
+        "end_date": today.isoformat(),
+        "daily": daily,
+        "total_conversations": sum(row["conversations"] for row in daily),
+        "total_leads": sum(row["leads"] for row in daily),
     }
