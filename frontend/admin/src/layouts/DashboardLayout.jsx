@@ -1,7 +1,7 @@
 import { Bot, LayoutDashboard, LogOut, MessageSquare, Settings, Users } from 'lucide-react'
-import { NavLink, Navigate, Outlet } from 'react-router-dom'
+import { NavLink, Navigate, Outlet } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { useState } from 'react'
+import { useState } from 'react';
 
 const NAV = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
