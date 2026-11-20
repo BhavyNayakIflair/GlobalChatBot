@@ -1,5 +1,5 @@
 import React from 'react';
-import classNames from 'classnames';
+import classNames from '../../utils/classNames';
 
 /** Simple table wrapper – applies existing .table-wrap class. */
 export default function Table({ children, className = '' }) {

@@ -1,54 +1,8 @@
+import { Bot, Check, MessageSquare } from 'lucide-react'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Alert, Field, PageHeader } from '../../components/ui'
-import { chatbotApi, errorMessage } from '../../services/api'
-
-export default function ChatbotCreate() {
-  const navigate = useNavigate()
-  const [form, setForm] = useState({ name: '', welcome_message: '', website: '' })
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-
-  async function submit(e) {
-    e.preventDefault()
-    setBusy(true)
-    try {
-      const bot = await chatbotApi.create({
-        name: form.name,
-        welcome_message: form.welcome_message || undefined,
-        allowed_domains: form.website ? [form.website] : [],
-        enabled_tools: ['capture_lead'],
-      })
-      navigate(`/chatbots/${bot.id}?tab=knowledge`)
-    } catch (err) {
-      setError(errorMessage(err))
-      setBusy(false)
-    }
-  }
-
-  return (
-    <>
-      <PageHeader title="New chatbot" subtitle="You can change everything later." />
-      <form className="card form narrow" onSubmit={submit}>
-        <Alert>{error}</Alert>
-        <Field label="Name" hint="Shown in the chat header, e.g. 'Acme Support'">
-          <input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-        </Field>
-        <Field label="Welcome message">
-          <textarea
-            rows={2}
-            placeholder="Hi! 👋 How can I help you today?"
-            value={form.welcome_message}
-            onChange={(e) => setForm({ ...form, welcome_message: e.target.value })}
-          />
-        </Field>
-        <Field label="Website domain" hint="Only this domain (and its subdomains) may load the bot. Leave empty to allow any.">
-          <input placeholder="example.com" value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} />
-        </Field>
-        <button className="btn btn-primary" disabled={busy}>
-          {busy ? 'Creating…' : 'Create chatbot'}
-        </button>
-      </form>
-    </>
-  )
-}
+import { Alert,Field,PageHeader } from '../../components/ui/index.jsx'
+import { chatbotApi,errorMessage } from '../../services/api'
+export default function ChatbotCreate(){const navigate=useNavigate();const [form,setForm]=useState({name:'',welcome_message:'',website:''});const [error,setError]=useState('');const [busy,setBusy]=useState(false);const [step,setStep]=useState(1)
+ async function submit(e){e.preventDefault();setBusy(true);try{const bot=await chatbotApi.create({name:form.name,welcome_message:form.welcome_message||undefined,allowed_domains:form.website?[form.website]:[],enabled_tools:['capture_lead']});navigate(`/chatbots/${bot.id}?tab=knowledge`)}catch(err){setError(errorMessage(err));setBusy(false)}}
+ return <><PageHeader title="Create chatbot" subtitle="A polished three-step setup. The essentials, without the friction."/><div style={{display:'grid',gridTemplateColumns:'minmax(0,620px) minmax(280px,420px)',gap:14}}><form className="card form" onSubmit={submit}><div className="segmented">{[[1,'Identity'],[2,'Welcome'],[3,'Domain']].map(([n,label])=><button type="button" key={n} className={step>=n?'active':''} onClick={()=>setStep(n)}><span className="avatar" style={{width:22,height:22}}>{step>n?<Check size={12}/>:n}</span>{label}</button>)}</div><Alert>{error}</Alert>{step===1&&<><Field label="Name" hint="Shown in the chat header."><input required value={form.name} onChange={e=>setForm({...form,name:e.target.value})} placeholder="Acme Support"/></Field><button type="button" className="btn btn-primary" onClick={()=>form.name&&setStep(2)}>Continue</button></>}{step===2&&<><Field label="Welcome message"><textarea rows={4} placeholder="Hi! 👋 How can I help you today?" value={form.welcome_message} onChange={e=>setForm({...form,welcome_message:e.target.value})}/></Field><div className="save-bar"><button type="button" className="btn" onClick={()=>setStep(1)}>Back</button><button type="button" className="btn btn-primary" onClick={()=>setStep(3)}>Continue</button></div></>}{step===3&&<><Field label="Website domain" hint="Leave empty to allow any domain."><input placeholder="example.com" value={form.website} onChange={e=>setForm({...form,website:e.target.value})}/></Field><div className="save-bar"><button type="button" className="btn" onClick={()=>setStep(2)}>Back</button><button className="btn btn-primary" disabled={busy||!form.name}>{busy?'Creating…':'Create chatbot'}</button></div></>}</form><div className="card"><div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}><strong>Live preview</strong><span className="badge badge-green">Preview</span></div><div style={{margin:'18px 8px 0',border:'1px solid var(--border)',borderRadius:16,overflow:'hidden',background:'var(--surface)'}}><div style={{padding:12,display:'flex',gap:8,alignItems:'center',background:'linear-gradient(135deg,#6366f1,#8b5cf6)',color:'white'}}><div className="avatar" style={{width:30,height:30,background:'rgba(255,255,255,.18)'}}><Bot size={15}/></div><strong>{form.name||'Your chatbot'}</strong></div><div style={{minHeight:220,padding:14}}><div className="bubble bubble-assistant">{form.welcome_message||'Hi! How can I help you today?'}</div></div><div style={{margin:10,border:'1px solid var(--border)',borderRadius:10,padding:'9px 10px',color:'var(--muted)',display:'flex',justifyContent:'space-between'}}><span>Type your message…</span><MessageSquare size={16}/></div></div></div></div></>}

@@ -1,5 +1,5 @@
 import React from 'react';
-import classNames from 'classnames';
+import classNames from '../../utils/classNames';
 
 /**
  * Button component adhering to the design‑token CSS.

@@ -1,5 +1,5 @@
 import React from 'react';
-import classNames from 'classnames';
+import classNames from '../../utils/classNames';
 
 /**
  * Tabs component – renders a list of tab buttons and the active content.

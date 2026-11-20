@@ -1,52 +1,7 @@
-import { Bot, Plus } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { Bot, Grid3X3, List, Plus, Search } from 'lucide-react'
+import { useEffect,useMemo,useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Empty, PageHeader } from '../../components/ui'
-import { formatDate } from '../../utils/format'
+import { Empty,PageHeader } from '../../components/ui/index.jsx'
 import { chatbotApi } from '../../services/api'
-
-export default function ChatbotList() {
-  const [bots, setBots] = useState(null)
-
-  useEffect(() => {
-    chatbotApi.list().then(setBots)
-  }, [])
-
-  return (
-    <>
-      <PageHeader
-        title="Chatbots"
-        subtitle="Each chatbot has its own knowledge, behaviour, look and integrations."
-        actions={
-          <Link className="btn btn-primary" to="/chatbots/new">
-            <Plus size={16} /> New chatbot
-          </Link>
-        }
-      />
-      {bots === null ? (
-        <p className="muted">Loading…</p>
-      ) : bots.length === 0 ? (
-        <Empty>
-          No chatbots yet. <Link to="/chatbots/new">Create your first one</Link>.
-        </Empty>
-      ) : (
-        <div className="grid">
-          {bots.map((bot) => (
-            <Link key={bot.id} to={`/chatbots/${bot.id}`} className="card bot-card">
-              <div className="bot-icon" style={{ background: bot.theme?.primary_color }}>
-                <Bot size={20} color={bot.theme?.text_color || '#fff'} />
-              </div>
-              <div>
-                <strong>{bot.name}</strong>
-                <div className="muted small">
-                  <span className={`badge ${bot.is_active ? 'badge-green' : ''}`}>{bot.is_active ? 'Active' : 'Paused'}</span>{' '}
-                  Created {formatDate(bot.created_at)}
-                </div>
-              </div>
-            </Link>
-          ))}
-        </div>
-      )}
-    </>
-  )
-}
+import { formatDate } from '../../utils/format'
+export default function ChatbotList(){const [bots,setBots]=useState(null);const [q,setQ]=useState('');const [view,setView]=useState('grid');useEffect(()=>{chatbotApi.list().then(setBots).catch(()=>setBots([]))},[]);const filtered=useMemo(()=> (bots||[]).filter(b=>b.name.toLower?.().includes(q.toLower?.())),[bots,q]);return <><PageHeader title="Chatbots" subtitle="Build and manage every AI experience." actions={<><div className="segmented"><button className={view==='grid'?'active':''} onClick={()=>setView('grid')}><Grid3X3 size={15}/></button><button className={view==='list'?'active':''} onClick={()=>setView('list')}><List size={15}/></button></div><Link className="btn btn-primary" to="/chatbots/new"><Plus size={16}/>New chatbot</Link></>}/><div className="input-wrap" style={{maxWidth:340,marginBottom:14}}><Search className="input-prefix" size={15}/><input placeholder="Search chatbots…" value={q} onChange={e=>setQ(e.target.value)}/></div>{bots===null?<div className="grid">{[1,2,3].map(i=><div className="card" style={{height:170}} key={i}/>)}</div>:filtered.length===0?<Empty title={q?'No matching chatbots':'Create your first chatbot'}><Link to="/chatbots/new">Create chatbot</Link></Empty>:<div className={view==='grid'?'grid':'stack'}>{filtered.map(b=><Link key={b.id} to={`/chatbots/${b.id}`} className="card bot-card" style={{minHeight:view==='grid'?176:92}}><div className="bot-icon" style={{background:`linear-gradient(135deg,${b.theme?.primary_color||'#6366f1'},#8b5cf6)`}}><Bot size={20} color="white"/></div><div className="grow"><div style={{display:'flex',justifyContent:'space-between',gap:8}}><strong>{b.name}</strong><span className={`badge ${b.is_active?'badge-green':''}`}>{b.is_active?'Active':'Paused'}</span></div><div className="muted small" style={{marginTop:7}}>Created {formatDate(b.created_at)}</div>{view==='grid'&&<div style={{display:'flex',gap:7,marginTop:18}}><span className="badge">Widget</span><span className="badge">AI</span></div>}</div></Link>)}</div>}</>}

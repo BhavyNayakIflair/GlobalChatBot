@@ -1,5 +1,5 @@
 import React from 'react';
-import classNames from 'classnames';
+import classNames from '../../utils/classNames';
 
 /**
  * Card component – uses the existing .card class which already respects design tokens.

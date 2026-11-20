@@ -1,7 +1,7 @@
 import { ArrowLeft, ExternalLink, RefreshCw, Save, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { Alert, CopyButton, Field, PageHeader } from '../../components/ui'
+import { Alert, CopyButton, Field, PageHeader } from '../../components/ui/index.jsx'
 import { chatbotApi, errorMessage, integrationApi } from '../../services/api'
 import Integrations from '../integrations/Integrations'
 import KnowledgeBase from '../knowledge/KnowledgeBase'
@@ -50,9 +50,9 @@ export default function ChatbotSettings() {
         title={bot.name}
         subtitle={<span className={`badge ${bot.is_active ? 'badge-green' : ''}`}>{bot.is_active ? 'Active' : 'Paused'}</span>}
         actions={
-          <button type="button" className="btn btn-danger" onClick={remove}>
+          <><Link className="btn" to={`/chatbots/${bot.id}/playground`}>Playground</Link><button type="button" className="btn btn-danger" onClick={remove}>
             <Trash2 size={16} /> Delete
-          </button>
+          </button></>
         }
       />
       <div className="tabs">

@@ -1,31 +1,6 @@
-import { PageHeader } from '../../components/ui'
+import { Building2,ExternalLink,ShieldCheck,User } from 'lucide-react'
+import { useState } from 'react'
+import { PageHeader } from '../../components/ui/index.jsx'
 import { useAuth } from '../../context/AuthContext'
 import { API_URL } from '../../services/api'
-
-export default function Settings() {
-  const { user } = useAuth()
-  return (
-    <>
-      <PageHeader title="Settings" />
-      <div className="card form narrow">
-        <h3>Account</h3>
-        <dl className="details">
-          <dt>Name</dt>
-          <dd>{user.full_name || '–'}</dd>
-          <dt>Email</dt>
-          <dd>{user.email}</dd>
-          <dt>Company</dt>
-          <dd>{user.tenant_name}</dd>
-          <dt>Role</dt>
-          <dd>{user.role}</dd>
-          <dt>API</dt>
-          <dd>
-            <a href={`${API_URL}/docs`} target="_blank" rel="noreferrer">
-              {API_URL}/docs
-            </a>
-          </dd>
-        </dl>
-      </div>
-    </>
-  )
-}
+export default function Settings(){const {user}=useAuth();const [tab,setTab]=useState('Profile');return <><PageHeader title="Settings" subtitle="Workspace account and platform preferences."/><div style={{display:'grid',gridTemplateColumns:'220px minmax(0,1fr)',gap:14}}><div className="card" style={{padding:8,height:'fit-content'}}>{[['Profile',User],['Workspace',Building2],['Security',ShieldCheck]].map(([label,Icon])=><button key={label} className={`nav-link ${tab===label?'active':''}`} style={{width:'100%',border:0,background:'transparent',cursor:'pointer'}} onClick={()=>setTab(label)}><Icon size={16}/>{label}</button>)}</div><div className="card form narrow" style={{maxWidth:760}}>{tab==='Profile'&&<><h3>Profile</h3><dl className="details"><dt>Name</dt><dd>{user.full_name||'–'}</dd><dt>Email</dt><dd>{user.email}</dd></dl></>}{tab==='Workspace'&&<><h3>Workspace</h3><dl className="details"><dt>Company</dt><dd>{user.tenant_name}</dd><dt>Role</dt><dd>{user.role}</dd><dt>API</dt><dd><a href={`${API_URL}/docs`} target="_blank" rel="noreferrer">Open API documentation <ExternalLink size={13}/></a></dd></dl></>}{tab==='Security'&&<><h3>Security</h3><p className="muted">Your session is protected by the existing authentication flow. Password and workspace administration controls are handled by the backend.</p><div className="badge badge-green"><ShieldCheck size={13}/>Protected session</div></>}</div></div></>}

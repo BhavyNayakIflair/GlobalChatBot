@@ -1,12 +1,15 @@
+import { useEffect, useRef } from 'react'
 import MessageInput from './MessageInput'
 import MessageList from './MessageList'
 
 export default function ChatWindow({ chat, onClose }) {
+  const windowRef=useRef(null)
+  useEffect(()=>{const el=windowRef.current;const first=el?.querySelector('button,textarea');first?.focus();const onKey=e=>{if(e.key==='Escape')onClose()};window.addEventListener('keydown',onKey);return()=>window.removeEventListener('keydown',onKey)},[onClose])
   const { config, error, messages, isSending, activity, sendMessage, resetConversation } = chat
   const avatar = config?.theme?.avatar_url
 
   return (
-    <div className="gcb-window" role="dialog" aria-label={config?.name || 'Chat'}>
+    <div ref={windowRef} className="gcb-window" role="dialog" aria-modal="true" aria-label={config?.name || 'Chat'}>
       <header className="gcb-header">
         {avatar ? <img className="gcb-avatar" src={avatar} alt="" /> : <div className="gcb-avatar gcb-avatar--dot" />}
         <div className="gcb-title">

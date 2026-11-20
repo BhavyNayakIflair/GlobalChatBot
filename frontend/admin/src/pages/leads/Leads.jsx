@@ -1,75 +1,10 @@
-import { Download } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { Copy,Download,Mail,Phone,Search } from 'lucide-react'
+import { useEffect,useMemo,useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Empty, PageHeader } from '../../components/ui'
+import { Empty,PageHeader } from '../../components/ui/index.jsx'
 import { formatDate } from '../../utils/format'
 import { conversationApi } from '../../services/api'
 import { BotFilter } from '../conversations/Conversations'
-
-export default function Leads() {
-  const [chatbotId, setChatbotId] = useState('')
-  const [leads, setLeads] = useState(null)
-
-  useEffect(() => {
-    conversationApi.leads({ chatbot_id: chatbotId || undefined }).then(setLeads)
-  }, [chatbotId])
-
-  async function exportCsv() {
-    const blob = await conversationApi.exportLeads({ chatbot_id: chatbotId || undefined })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = 'leads.csv'
-    a.click()
-    URL.revokeObjectURL(url)
-  }
-
-  return (
-    <>
-      <PageHeader
-        title="Leads"
-        subtitle="Contact details collected by your chatbots."
-        actions={
-          <>
-            <BotFilter value={chatbotId} onChange={setChatbotId} />
-            <button type="button" className="btn" onClick={exportCsv}>
-              <Download size={16} /> Export CSV
-            </button>
-          </>
-        }
-      />
-      {leads === null ? (
-        <p className="muted">Loading…</p>
-      ) : leads.length === 0 ? (
-        <Empty>No leads yet. Enable the “Lead capture” action on a chatbot.</Empty>
-      ) : (
-        <div className="card table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>Email</th>
-                <th>Phone</th>
-                <th>Note</th>
-                <th>Date</th>
-              </tr>
-            </thead>
-            <tbody>
-              {leads.map((l) => (
-                <tr key={l.id}>
-                  <td>{l.name || '–'}</td>
-                  <td>{l.email ? <a href={`mailto:${l.email}`}>{l.email}</a> : '–'}</td>
-                  <td>{l.phone || '–'}</td>
-                  <td className="truncate">
-                    {l.conversation_id ? <Link to={`/conversations/${l.conversation_id}`}>{l.note || 'View chat'}</Link> : l.note}
-                  </td>
-                  <td className="muted">{formatDate(l.created_at)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </>
-  )
+export default function Leads(){const [chatbotId,setChatbotId]=useState('');const [leads,setLeads]=useState(null);const [q,setQ]=useState('');useEffect(()=>{conversationApi.leads({chatbot_id:chatbotId||undefined}).then(setLeads).catch(()=>setLeads([]))},[chatbotId]);async function exportCsv(){const blob=await conversationApi.exportLeads({chatbot_id:chatbotId||undefined});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='leads.csv';a.click();URL.revokeObjectURL(url)}const filtered=useMemo(()=> (leads||[]).filter(l=>!q||[l.name,l.email,l.phone,l.note].join(' ').toLower().includes(q.toLower())) ,[leads,q])
+ return <><PageHeader title="Leads" subtitle="Contacts collected by your chatbots." actions={<><BotFilter value={chatbotId} onChange={setChatbotId}/><button type="button" className="btn" onClick={exportCsv}><Download size={16}/>Export CSV</button></>}/><div className="input-wrap" style={{maxWidth:340,marginBottom:14}}><Search className="input-prefix" size={15}/><input placeholder="Search leads…" value={q} onChange={e=>setQ(e.target.value)}/></div>{leads===null?<div className="card" style={{height:300}}/>:filtered.length===0?<Empty title="No leads yet">Enable Lead capture on a chatbot to collect contacts.</Empty>:<div className="card table-wrap"><table><thead><tr><th>Contact</th><th>Email</th><th>Phone</th><th>Source</th><th>Date</th></tr></thead><tbody>{filtered.map(l=><tr key={l.id}><td><div style={{display:'flex',alignItems:'center',gap:9}}><div className="avatar" style={{width:32,height:32}}>{(l.name||l.email||'?').slice(0,2).toUpperCase()}</div><div><strong>{l.name||'Unknown'}</strong>{l.note&&<div className="muted small truncate" style={{maxWidth:180}}>{l.note}</div>}</div></div></td><td>{l.email?<div style={{display:'flex',alignItems:'center',gap:6}}><Mail size={13}/><a href={`mailto:${l.email}`}>{l.email}</a><button className="icon-button" style={{width:28,height:28}} onClick={()=>navigator.clipboard.writeText(l.email)}><Copy size={12}/></button></div>:'–'}</td><td>{l.phone?<div style={{display:'flex',alignItems:'center',gap:6}}><Phone size={13}/>{l.phone}</div>:'–'}</td><td>{l.conversation_id?<Link className="badge" to={`/conversations/${l.conversation_id}`}>View chat</Link>:<span className="badge">Captured</span>}</td><td className="muted">{formatDate(l.created_at)}</td></tr>)}</tbody></table></div>}</>
 }
