@@ -7,8 +7,8 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select
 
 from app.api.deps import DB, CurrentUser
-from app.models import Chatbot, Conversation, Lead, Message
-from app.schemas import ConversationDetail, ConversationOut, LeadOut
+from app.models import Chatbot, Conversation, IntegrationCall, Lead, Message
+from app.schemas import ConversationDetail, ConversationOut, IntegrationCallOut, LeadOut
 
 router = APIRouter(tags=["conversations"])
 
@@ -71,6 +71,7 @@ def get_conversation(conversation_id: str, db: DB, user: CurrentUser):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Conversation not found")
     out = ConversationDetail.model_validate(conversation)
     out.message_count = len(conversation.messages)
+    out.integration_calls = [IntegrationCallOut.model_validate(call) for call in conversation.integration_calls]
     return out
 
 
@@ -107,6 +108,13 @@ def export_leads(db: DB, user: CurrentUser, chatbot_id: str | None = None):
 def dashboard_stats(db: DB, user: CurrentUser):
     ids = _tenant_chatbot_ids(db, user)
     conversation_ids = select(Conversation.id).where(Conversation.chatbot_id.in_(ids))
+    calls = db.scalars(select(IntegrationCall).where(IntegrationCall.chatbot_id.in_(ids))).all()
+    crm_types = {}
+    integration_types = {}
+    for call in calls:
+        key = call.crm_type or (call.integration_name if call.integration_type == "crm_webhook" else call.integration_type)
+        crm_types[key] = crm_types.get(key, 0) + 1
+        integration_types[call.integration_type] = integration_types.get(call.integration_type, 0) + 1
     return {
         "chatbots": len(ids),
         "active_chatbots": db.scalar(
@@ -122,7 +130,22 @@ def dashboard_stats(db: DB, user: CurrentUser):
             )
         ),
         "leads": db.scalar(select(func.count()).select_from(Lead).where(Lead.chatbot_id.in_(ids))),
+        "integration_calls": len(calls),
+        "crm_types": [{"name": key, "count": value} for key, value in sorted(crm_types.items())],
+        "integration_types": [{"name": key, "count": value} for key, value in sorted(integration_types.items())],
     }
+
+
+@router.get("/integration-calls")
+def list_integration_calls(
+    db: DB, user: CurrentUser, chatbot_id: str | None = None,
+    conversation_id: str | None = None, limit: int = Query(100, le=500), offset: int = 0,
+):
+    ids = _scope(db, user, chatbot_id)
+    query = select(IntegrationCall).where(IntegrationCall.chatbot_id.in_(ids))
+    if conversation_id:
+        query = query.where(IntegrationCall.conversation_id == conversation_id)
+    return db.scalars(query.order_by(IntegrationCall.created_at.desc()).limit(limit).offset(offset)).all()
 
 
 @router.get("/dashboard/analytics")

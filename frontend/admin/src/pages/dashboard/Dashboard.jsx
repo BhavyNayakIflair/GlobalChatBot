@@ -1,5 +1,5 @@
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis } from 'recharts'
-import { Activity, Bot, MessageSquare, Plus, RefreshCw, Users } from 'lucide-react'
+import { Activity, Bot, MessageSquare, Plus, RefreshCw, Users, Plug } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { motion, useReducedMotion } from 'framer-motion'
@@ -21,7 +21,51 @@ const DASHBOARD_QUOTES = [
   'Success is the sum of small efforts, repeated day in and day out.',
   'The way to get started is to quit talking and begin doing.',
   'Alone we can do so little; together we can do so much.',
-]
+  'Believe you can and you are halfway there.',
+  'Your only limit is your mind.',
+  'Dream big, start small, act now.',
+  'Discipline is the bridge between goals and accomplishment.',
+  'Great things never come from comfort zones.',
+  'Do something today that your future self will thank you for.',
+  'Success does not come to you; you go to it.',
+  'The harder you work, the luckier you get.',
+  'Focus on progress, not perfection.',
+  'Small steps every day lead to big results.',
+  'Don’t watch the clock; do what it does. Keep going.',
+  'Your future is created by what you do today, not tomorrow.',
+  'The best way out is always through.',
+  'Opportunities don’t happen. You create them.',
+  'Action is the foundational key to all success.',
+  'Success is walking from failure to failure with no loss of enthusiasm.',
+  'Greatness begins where excuses end.',
+  'Make each day your masterpiece.',
+  'Work hard in silence; let success make the noise.',
+  'The journey of a thousand miles begins with one step.',
+  'Consistency transforms average into excellence.',
+  'Every accomplishment starts with the decision to try.',
+  'Stay focused, stay humble, keep moving forward.',
+  'Nothing worth having comes easy.',
+  'Your mindset determines your direction.',
+  'Hard work beats talent when talent doesn’t work hard.',
+  'Turn your obstacles into opportunities.',
+  'Growth begins at the end of your comfort zone.',
+  'Success is not final, failure is not fatal; it is the courage to continue that counts.',
+  'Be stronger than your excuses.',
+  'The difference between ordinary and extraordinary is that little extra.',
+  'If you can dream it, you can do it.',
+  'Strive for progress, not perfection.',
+  'A goal without a plan is just a wish.',
+  'The only way to do great work is to love what you do.',
+  'Don’t stop when you’re tired. Stop when you’re done.',
+  'Everything you can imagine is real.',
+  'It’s never too late to be what you might have been.',
+  'Keep your eyes on the stars and your feet on the ground.',
+  'You don’t have to be perfect to be amazing.',
+  'Success is built on persistence, patience, and purpose.',
+  'The mind is everything. What you think, you become.',
+  'Start where you are. Use what you have. Do what you can.',
+  'Every day is another chance to get better.',
+];
 
 function dayLabel(isoDate, days) {
   const date = new Date(`${isoDate}T00:00:00Z`)
@@ -111,6 +155,7 @@ export default function Dashboard() {
     { label: 'Conversations', value: stats?.conversations, detail: 'All time', icon: MessageSquare },
     { label: 'Visitor messages', value: stats?.messages, detail: 'All time', icon: MessageSquare },
     { label: 'Leads', value: stats?.leads, detail: 'All time', icon: Users },
+    { label: 'API calls', value: stats?.integration_calls, detail: 'Tracked integrations', icon: Plug },
   ]
 
   return (
@@ -222,7 +267,7 @@ export default function Dashboard() {
                 <XAxis dataKey="label" tick={{ fill: 'var(--muted)', fontSize: 11 }} axisLine={false} tickLine={false} minTickGap={20} />
                 <Tooltip
                   labelFormatter={(_, rows) => rows?.[0]?.payload?.date || ''}
-                  formatter={(value, name) => [value, name === 'conversations' ? 'Conversations' : 'Leads']}
+                  formatter={(value, name) => [value, name === 'Conversations' ? 'Conversations' : 'Leads']}
                   contentStyle={{ background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 10 }}
                 />
                 <Area type="monotone" dataKey="conversations" name="Conversations" stroke="#818cf8" strokeWidth={2} fill="url(#conversations-fill)" />
@@ -257,6 +302,14 @@ export default function Dashboard() {
       </div>
 
       <div className="dashboard-grid" style={{ marginTop: 14 }}>
+        <section className="card">
+          <strong>Integration activity</strong>
+          <div className="muted small" style={{ margin: '5px 0 14px' }}>CRM and API calls across all conversations.</div>
+          {!stats?.integration_types?.length ? <Empty title="No integration calls yet" illustration={false}>Calls will appear here as conversations use integrations.</Empty> : (
+            <div className="activity-summary">{stats.integration_types.map((item) => <div className="activity-summary-row" key={item.name}><span>{item.name}</span><strong>{item.count}</strong></div>)}</div>
+          )}
+          {stats?.crm_types?.length > 0 && <div className="muted small" style={{ marginTop: 14 }}>CRM types: {stats.crm_types.map((item) => `${item.name} (${item.count})`).join(' · ')}</div>}
+        </section>
         <section className="card">
           <div style={{ display: 'flex', justifyContent: 'space-between' }}>
             <strong>Recent conversations</strong>

@@ -13,6 +13,7 @@ from app.ai.knowledge import get_retriever
 from app.ai.providers import get_provider, resolve_model_name, resolve_provider_name
 from app.ai.providers.mock_provider import KNOWLEDGE_HEADER
 from app.ai.tools import ToolContext, tools_for
+from app.integrations.custom_api import tool_name as custom_api_tool_name
 from app.core.config import settings
 from app.models import Chatbot, Conversation, Integration, Message
 from app.services.usage import check_tenant_quota, record_usage
@@ -100,11 +101,21 @@ class ChatEngine:
         tool = self.tools.get(name)
         if not tool:
             return {"ok": False, "error": f"Unknown tool {name}"}
+        integration = self.ctx.integration(tool.requires_integration) if tool.requires_integration else next(
+            (item for item in self.ctx.integrations if item.type == "custom_api" and item.is_enabled
+             and name == custom_api_tool_name(item.config or {})),
+            None,
+        )
         try:
-            return tool.run(self.ctx, **arguments)
+            result = tool.run(self.ctx, **arguments)
+            if integration:
+                self.ctx.record_call(integration, name, "success")
+            return result
         except Exception:  # a broken integration must never break the chat
             logger.exception("Tool %s failed", name)
             self.db.rollback()
+            if integration:
+                self.ctx.record_call(integration, name, "failed", error_message="The action failed.")
             return {"ok": False, "error": "The action failed."}
 
     def stream_reply(self, user_text: str) -> Iterator[dict]:

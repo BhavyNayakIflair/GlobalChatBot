@@ -81,6 +81,7 @@ export const conversationApi = {
   exportLeads: (params) => data(api.get('/leads/export', { params, responseType: 'blob' })),
   stats: () => data(api.get('/dashboard/stats')),
   analytics: (days) => data(api.get('/dashboard/analytics', { params: { days } })),
+  integrationCalls: (params) => data(api.get('/integration-calls', { params })),
 }
 
 export default api

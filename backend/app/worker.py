@@ -9,6 +9,7 @@ import signal
 import sys
 import time
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.ai.embeddings import get_embedder
@@ -21,6 +22,7 @@ from app.core.jobs import (
 )
 from app.integrations.crm import push_lead
 from app.integrations.email import send_email
+from app.models import IntegrationCall
 from app.models.job import Job
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
@@ -71,6 +73,7 @@ def handle_crm_webhook(db: Session, job: Job) -> dict:
     update_job_progress(db, job.id, 40)
 
     success = push_lead(config, payload)
+    _update_call(db, job, "success" if success else "failed", "" if success else "CRM webhook delivery failed")
     if not success:
         raise RuntimeError(f"CRM webhook delivery failed to {config.get('url')}")
     return {"delivered": True}
@@ -83,10 +86,24 @@ def handle_email_notification(db: Session, job: Job) -> dict:
     update_job_progress(db, job.id, 40)
 
     success = send_email(config, subject, body)
+    _update_call(db, job, "success" if success else "failed", "" if success else "Email notification delivery failed")
     if not success:
         raise RuntimeError("Email notification delivery failed via SMTP")
     return {"sent": True}
 
+
+def _update_call(db: Session, job: Job, status: str, error: str = "") -> None:
+    conversation_id = job.payload.get("conversation_id")
+    if not conversation_id:
+        return
+    call = db.scalar(select(IntegrationCall).where(
+        IntegrationCall.conversation_id == conversation_id,
+        IntegrationCall.integration_id == job.payload.get("integration_id"),
+        IntegrationCall.status == "queued",
+    ).order_by(IntegrationCall.created_at.desc()))
+    if call:
+        call.status, call.error_message = status, error
+        db.commit()
 
 def handle_reindex_embeddings(db: Session, job: Job) -> dict:
     chatbot_id = job.chatbot_id or job.payload.get("chatbot_id")

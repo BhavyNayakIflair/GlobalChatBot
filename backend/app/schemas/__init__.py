@@ -139,6 +139,22 @@ class ConversationOut(ORMModel):
 
 class ConversationDetail(ConversationOut):
     messages: list[MessageOut]
+    integration_calls: list["IntegrationCallOut"] = []
+
+
+class IntegrationCallOut(ORMModel):
+    id: str
+    conversation_id: str
+    integration_id: str | None
+    integration_type: str
+    integration_name: str
+    crm_type: str
+    api_name: str
+    status: str
+    request_meta: dict[str, Any]
+    response_meta: dict[str, Any]
+    error_message: str
+    created_at: datetime
 
 
 class LeadOut(ORMModel):

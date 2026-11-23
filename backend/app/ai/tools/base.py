@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from sqlalchemy.orm import Session
 
 from app.models import Chatbot, Conversation, Integration
+from app.models import IntegrationCall
 
 
 @dataclass
@@ -15,6 +16,19 @@ class ToolContext:
 
     def integration(self, type_: str) -> Integration | None:
         return next((i for i in self.integrations if i.type == type_ and i.is_enabled), None)
+
+    def record_call(self, integration: Integration | None, api_name: str, status: str = "success", **kwargs) -> None:
+        if not integration:
+            return
+        self.db.add(IntegrationCall(
+            chatbot_id=self.chatbot.id, conversation_id=self.conversation.id,
+            integration_id=integration.id, integration_type=integration.type,
+            integration_name=integration.name or integration.type,
+            crm_type=(integration.config or {}).get("crm_type", ""), api_name=api_name,
+            status=status, request_meta=kwargs.get("request_meta", {}),
+            response_meta=kwargs.get("response_meta", {}), error_message=kwargs.get("error_message", ""),
+        ))
+        self.db.commit()
 
 
 class Tool(ABC):

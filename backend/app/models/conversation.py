@@ -17,6 +17,10 @@ class Conversation(IdMixin, TimestampMixin, Base):
         back_populates="conversation", cascade="all, delete-orphan", order_by="Message.created_at"
     )
 
+    integration_calls: Mapped[list["IntegrationCall"]] = relationship(
+        cascade="all, delete-orphan", order_by="IntegrationCall.created_at"
+    )
+
 
 class Message(IdMixin, TimestampMixin, Base):
     __tablename__ = "messages"

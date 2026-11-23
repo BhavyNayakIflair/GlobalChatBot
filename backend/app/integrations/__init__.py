@@ -23,6 +23,11 @@ INTEGRATION_TYPES: dict[str, dict] = {
         "label": "CRM / Webhook",
         "description": "POST every captured lead as JSON to a CRM, Zapier, Make or n8n webhook.",
         "fields": [
+            {
+                "key": "crm_type", "label": "CRM provider", "type": "select",
+                "options": ["HubSpot", "Salesforce", "Zoho CRM", "Pipedrive", "Other"],
+                "default": "Other",
+            },
             {"key": "url", "label": "Webhook URL", "type": "text", "required": True},
             {"key": "secret", "label": "Shared secret (sent as X-Webhook-Secret)", "type": "password", "secret": True},
         ],

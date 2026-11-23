@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 from app.core.jobs import enqueue_job
 from app.integrations.crm import push_lead
 from app.integrations.email import send_email
-from app.models import Chatbot, Integration, Lead
+from app.models import Chatbot, Integration, IntegrationCall, Lead
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -48,11 +48,19 @@ def notify_new_lead(
                 enqueue_job(
                     db,
                     job_type="crm_webhook",
-                    payload={"config": config, "payload": payload},
+                    payload={"config": config, "payload": payload, "conversation_id": lead.conversation_id,
+                             "integration_id": integration.id, "integration_name": integration.name,
+                             "crm_type": config.get("crm_type", "")},
                     tenant_id=chatbot.tenant_id,
                     chatbot_id=chatbot.id,
                     max_retries=3,
                 )
+                if lead.conversation_id:
+                    db.add(IntegrationCall(chatbot_id=chatbot.id, conversation_id=lead.conversation_id,
+                        integration_id=integration.id, integration_type=integration.type,
+                        integration_name=integration.name or integration.type, crm_type=config.get("crm_type", ""),
+                        api_name="crm_webhook", status="queued", request_meta={"event": "lead.created"}))
+                    db.commit()
             else:
                 run_in_background(push_lead, config, payload)
         elif integration.type == "email" and config.get("notify_on_lead", True):
@@ -67,6 +75,11 @@ def notify_new_lead(
                     chatbot_id=chatbot.id,
                     max_retries=3,
                 )
+                if lead.conversation_id:
+                    db.add(IntegrationCall(chatbot_id=chatbot.id, conversation_id=lead.conversation_id,
+                        integration_id=integration.id, integration_type=integration.type,
+                        integration_name=integration.name or integration.type, api_name="email_notification",
+                        status="queued", request_meta={"event": "lead.created"}))
+                    db.commit()
             else:
                 run_in_background(send_email, config, subject, body)
-
