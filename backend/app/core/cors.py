@@ -22,7 +22,12 @@ class RouteAwareCORSMiddleware:
         if not self.development:
             return False
         try:
-            return urlsplit(origin).hostname in {"localhost", "127.0.0.1", "::1"}
+            return urlsplit(origin).hostname in {
+                "localhost",
+                "127.0.0.1",
+                "::1",
+                "192.168.1.62",
+            }
         except ValueError:
             return False
 

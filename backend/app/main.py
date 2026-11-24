@@ -22,7 +22,7 @@ app = FastAPI(title=settings.app_name, version="1.0.0")
 app.include_router(api_router)
 app.add_middleware(
     RouteAwareCORSMiddleware,
-    admin_origins=settings.admin_cors_origins,
+    admin_origins=[*settings.admin_cors_origins, settings.frontend_url],
     development=settings.app_env == "development",
 )
 

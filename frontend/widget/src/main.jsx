@@ -3,7 +3,7 @@ import { mountWidget } from './widget-entry'
 
 const params = new URLSearchParams(window.location.search)
 const botKey = params.get('key') || import.meta.env.VITE_BOT_KEY
-const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:8000'
+const apiUrl = import.meta.env.VITE_API_URL || 'http://192.168.1.62:8001'
 
 if (botKey) {
   mountWidget({ botKey, apiUrl })

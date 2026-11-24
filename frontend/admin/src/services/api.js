@@ -1,6 +1,6 @@
 import axios from 'axios'
 
-export const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/$/, '')
+export const API_URL = (import.meta.env.VITE_API_URL || 'http://192.168.1.62:8001').replace(/\/$/, '')
 const TOKEN_KEY = 'gcb_admin_token'
 
 export const tokenStore = {
