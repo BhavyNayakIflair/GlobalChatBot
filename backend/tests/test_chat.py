@@ -173,6 +173,9 @@ def test_dashboard_analytics_uses_complete_tenant_counts_and_utc_days(client, au
         "conversations": 12,
         "messages": 0,
         "leads": 2,
+        "integration_calls": 0,
+        "crm_types": [],
+        "integration_types": [],
     }
 
     response = client.get("/api/dashboard/analytics?days=7", headers=auth)

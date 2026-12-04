@@ -1,6 +1,8 @@
 import axios from 'axios'
 
-export const API_URL = (import.meta.env.VITE_API_URL || 'http://192.168.1.62:8001').replace(/\/$/, '')
+export const API_URL = (
+  import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:8000' : '')
+).replace(/\/$/, '')
 const TOKEN_KEY = 'gcb_admin_token'
 
 export const tokenStore = {
@@ -72,6 +74,14 @@ export const integrationApi = {
   create: (botId, body) => data(api.post(`/chatbots/${botId}/integrations`, body)),
   update: (botId, id, body) => data(api.patch(`/chatbots/${botId}/integrations/${id}`, body)),
   remove: (botId, id) => data(api.delete(`/chatbots/${botId}/integrations/${id}`)),
+  test: (botId, id) => data(api.post(`/chatbots/${botId}/integrations/${id}/test`)),
+}
+
+export const jobsApi = {
+  list: (botId, params) => data(api.get(`/chatbots/${botId}/jobs`, { params })),
+  get: (jobId) => data(api.get(`/jobs/${jobId}`)),
+  retry: (jobId) => data(api.post(`/jobs/${jobId}/retry`)),
+  workerHealth: () => data(api.get('/jobs/worker/health')),
 }
 
 export const conversationApi = {
