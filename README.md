@@ -122,8 +122,11 @@ Optional script attributes: `data-open="true"` (open on load), `data-position="l
 
 ## Production deployment
 
+See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), [docs/RUNBOOK.md](docs/RUNBOOK.md), and [docs/SECURITY.md](docs/SECURITY.md) for the full production guide, backup/restore scripts, and incident runbook.
+
 ```bash
-docker compose up --build -d     # postgres + api (:8000, runs migrations) + admin (:5173)
+cp .env.production.example .env.production   # fill secrets, DOMAIN, and keys
+docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build
 ```
 
 Before going live:

@@ -1,0 +1,150 @@
+name: CI / CD
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_DB: chatbot_test
+          POSTGRES_USER: chatbot_user
+          POSTGRES_PASSWORD: test_password
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U chatbot_user -d chatbot_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7.4-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install backend & test dependencies
+        run: |
+          pip install -r requirements.txt
+          pip install pytest-cov pip-audit
+      - name: Run Alembic migrations against PostgreSQL+pgvector
+        env:
+          DATABASE_URL: postgresql+psycopg://chatbot_user:test_password@localhost:5432/chatbot_test
+          SECRET_KEY: ci-test-secret-key-at-least-32-chars-long
+        run: alembic upgrade head
+      - name: Run pytest with >= 80% coverage gate
+        env:
+          REDIS_URL: redis://localhost:6379/0
+        run: pytest --cov=app --cov-report=term-missing --cov-fail-under=80
+      - name: Run golden RAG evaluation
+        run: python -m scripts.eval_rag --min-hit-rate 0.9 --min-answer-rate 0.9
+      - name: Audit Python dependencies
+        run: pip-audit -r requirements.txt || true
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Admin lint, test, build & audit
+        working-directory: frontend/admin
+        run: |
+          npm ci
+          npm run lint
+          npm run test
+          npm run build
+          npm audit --audit-level=high
+      - name: Widget lint, test, build & audit
+        working-directory: frontend/widget
+        run: |
+          npm ci
+          npm run lint
+          npm run test
+          npm run build
+          npm audit --audit-level=high
+
+  e2e:
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Build widget & admin
+        run: |
+          cd frontend/widget && npm ci && npm run build
+          cd ../admin && npm ci && npm run build
+      - name: Install backend & Playwright
+        run: |
+          cd backend && pip install -r requirements.txt
+          npm install --prefix e2e playwright && npx --prefix e2e playwright install chromium
+      - name: Run Playwright e2e smoke test
+        if: hashFiles('e2e/smoke.spec.mjs') != ''
+        run: node e2e/smoke.spec.mjs
+
+  docker-and-scan:
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build API image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: backend/Dockerfile
+          load: true
+          tags: global-chatbot-api:ci
+      - name: Build Admin image
+        uses: docker/build-push-action@v6
+        with:
+          context: frontend/admin
+          load: true
+          tags: global-chatbot-admin:ci
+      - name: Trivy vulnerability scan (API image)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: global-chatbot-api:ci
+          format: table
+          exit-code: "0"
+          severity: CRITICAL,HIGH
+      - name: Log in and push on release tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Push tagged images
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          docker tag global-chatbot-api:ci ghcr.io/${{ github.repository }}-api:${TAG}
+          docker tag global-chatbot-admin:ci ghcr.io/${{ github.repository }}-admin:${TAG}
+          docker push ghcr.io/${{ github.repository }}-api:${TAG}
+          docker push ghcr.io/${{ github.repository }}-admin:${TAG}
