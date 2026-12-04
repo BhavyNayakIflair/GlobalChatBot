@@ -21,12 +21,20 @@ class ToolContext:
         if not integration:
             return
         self.db.add(IntegrationCall(
-            chatbot_id=self.chatbot.id, conversation_id=self.conversation.id,
-            integration_id=integration.id, integration_type=integration.type,
+            chatbot_id=self.chatbot.id,
+            conversation_id=self.conversation.id,
+            integration_id=integration.id,
+            integration_type=integration.type,
             integration_name=integration.name or integration.type,
-            crm_type=(integration.config or {}).get("crm_type", ""), api_name=api_name,
-            status=status, request_meta=kwargs.get("request_meta", {}),
-            response_meta=kwargs.get("response_meta", {}), error_message=kwargs.get("error_message", ""),
+            crm_type=(integration.config or {}).get("crm_type", ""),
+            api_name=api_name,
+            status=status,
+            status_code=kwargs.get("status_code"),
+            latency_ms=kwargs.get("latency_ms"),
+            error_code=kwargs.get("error_code", ""),
+            request_meta=kwargs.get("request_meta", {}),
+            response_meta=kwargs.get("response_meta", {}),
+            error_message=kwargs.get("error_message", ""),
         ))
         self.db.commit()
 

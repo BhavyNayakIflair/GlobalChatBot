@@ -22,6 +22,7 @@ from app.core.database import SessionLocal
 from app.core.rate_limit import limiter
 from app.models import Chatbot, Conversation, Message
 from app.schemas import ChatRequest, ChatResponse, MessageOut, WidgetConfig
+from app.services.notifications import notify_conversation_started
 from app.services.usage import check_tenant_quota
 
 router = APIRouter(prefix="/public", tags=["public widget"])
@@ -161,6 +162,8 @@ def _get_or_create_conversation(db: Session, chatbot: Chatbot, body: ChatRequest
         meta={**body.metadata, "user_agent": request.headers.get("user-agent", "")[:300]},
     )
     db.add(conversation)
+    db.commit()
+    notify_conversation_started(db, chatbot, conversation)
     db.commit()
     return conversation
 

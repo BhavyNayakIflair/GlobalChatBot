@@ -16,6 +16,7 @@ from app.ai.tools import ToolContext, tools_for
 from app.integrations.custom_api import tool_name as custom_api_tool_name
 from app.core.config import settings
 from app.models import Chatbot, Conversation, Integration, Message
+from app.services.notifications import notify_message_created
 from app.services.usage import check_tenant_quota, record_usage
 
 
@@ -109,7 +110,16 @@ class ChatEngine:
         try:
             result = tool.run(self.ctx, **arguments)
             if integration:
-                self.ctx.record_call(integration, name, "success")
+                status_str = "success" if result.get("ok", True) else "failed"
+                self.ctx.record_call(
+                    integration,
+                    name,
+                    status_str,
+                    status_code=result.get("status_code"),
+                    latency_ms=result.get("latency_ms"),
+                    error_code=result.get("error_code", ""),
+                    error_message="" if status_str == "success" else str(result.get("error", "")),
+                )
             return result
         except Exception:  # a broken integration must never break the chat
             logger.exception("Tool %s failed", name)
@@ -123,7 +133,10 @@ class ChatEngine:
         if self.chatbot.tenant_id:
             check_tenant_quota(self.db, self.chatbot.tenant_id, self.chatbot.id)
 
-        self.db.add(Message(conversation_id=self.conversation.id, role="user", content=user_text))
+        user_msg = Message(conversation_id=self.conversation.id, role="user", content=user_text)
+        self.db.add(user_msg)
+        self.db.commit()
+        notify_message_created(self.db, self.chatbot, self.conversation, self.ctx.integrations, user_msg)
         self.db.commit()
 
 
@@ -205,6 +218,8 @@ class ChatEngine:
         )
         self.db.add(message)
         self.db.commit()
+        notify_message_created(self.db, self.chatbot, self.conversation, self.ctx.integrations, message)
+        self.db.commit()
 
         if self.chatbot.tenant_id:
             record_usage(
@@ -226,7 +241,10 @@ class ChatEngine:
         if self.chatbot.tenant_id:
             check_tenant_quota(self.db, self.chatbot.tenant_id, self.chatbot.id)
 
-        self.db.add(Message(conversation_id=self.conversation.id, role="user", content=user_text))
+        user_msg = Message(conversation_id=self.conversation.id, role="user", content=user_text)
+        self.db.add(user_msg)
+        self.db.commit()
+        notify_message_created(self.db, self.chatbot, self.conversation, self.ctx.integrations, user_msg)
         self.db.commit()
 
 
@@ -306,6 +324,8 @@ class ChatEngine:
             },
         )
         self.db.add(message)
+        self.db.commit()
+        notify_message_created(self.db, self.chatbot, self.conversation, self.ctx.integrations, message)
         self.db.commit()
 
         if self.chatbot.tenant_id:

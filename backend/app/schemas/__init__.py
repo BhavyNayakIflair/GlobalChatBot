@@ -144,13 +144,16 @@ class ConversationDetail(ConversationOut):
 
 class IntegrationCallOut(ORMModel):
     id: str
-    conversation_id: str
+    conversation_id: str | None = None
     integration_id: str | None
     integration_type: str
     integration_name: str
     crm_type: str
     api_name: str
     status: str
+    status_code: int | None = None
+    latency_ms: int | None = None
+    error_code: str = ""
     request_meta: dict[str, Any]
     response_meta: dict[str, Any]
     error_message: str
@@ -193,6 +196,15 @@ class IntegrationOut(ORMModel):
     created_at: datetime
 
 
+class IntegrationTestResponse(BaseModel):
+    ok: bool
+    status_code: int | None = None
+    latency_ms: int = 0
+    error_code: str = ""
+    error_message: str = ""
+    response_preview: str = ""
+
+
 # ---------- Jobs ----------
 class JobOut(ORMModel):
     id: str
@@ -206,6 +218,7 @@ class JobOut(ORMModel):
     retries: int = 0
     max_retries: int = 3
     error_message: str | None = None
+    next_retry_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
     completed_at: datetime | None = None

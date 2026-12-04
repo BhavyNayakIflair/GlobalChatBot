@@ -80,6 +80,20 @@ class Settings(BaseSettings):
     public_base_url: str = "http://localhost:8000"
     frontend_url: str = "http://localhost:5173"
 
+    # Outbound HTTP policy (for webhooks, custom API tools, knowledge URLs)
+    outbound_allowed_hosts: str = ""
+    outbound_allow_http: bool = False
+
+    # Fernet key(s) for encrypting integration secrets at rest (comma-separated, primary first)
+    integration_encryption_key: str = ""
+
+    # Conversation idle timeout before emitting conversation.ended
+    conversation_idle_timeout_minutes: int = 30
+
+    # Login throttling defaults
+    login_attempts_limit: int = 10
+    login_attempt_window: int = 300
+
     # Outgoing email (used by the email integration when it has no own SMTP settings).
     smtp_host: str = ""
     smtp_port: int = 587
@@ -87,6 +101,7 @@ class Settings(BaseSettings):
     smtp_password: str = ""
     smtp_from: str = ""
     smtp_use_tls: bool = True
+    smtp_mode: str = "default"  # default | none | starttls | ssl
 
     # Public widget protection
     rate_limit_per_minute: int = 30
@@ -147,10 +162,12 @@ class Settings(BaseSettings):
             insecure = []
             if self.debug:
                 insecure.append("debug=True")
-            if "replace_with_a_secure_random_secret" in self.secret_key:
-                insecure.append("default secret_key")
+            if "replace_with_a_secure_random_secret" in self.secret_key or len(self.secret_key) < 32:
+                insecure.append("weak or default secret_key")
             if "change_me" in self.database_url:
                 insecure.append("default DB credentials")
+            if not self.integration_encryption_key.strip():
+                insecure.append("missing INTEGRATION_ENCRYPTION_KEY")
             if insecure:
                 raise RuntimeError(
                     f"Insecure configuration for production: {', '.join(insecure)}. "

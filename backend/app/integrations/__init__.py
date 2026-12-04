@@ -5,6 +5,21 @@ To add a new integration: add an entry here, implement it in its own sub-package
 bot should be able to call it) expose a Tool in app.ai.tools.
 """
 
+from typing import Any
+
+from app.core.crypto import decrypt_secret, encrypt_secret
+
+WEBHOOK_EVENTS: list[dict[str, str]] = [
+    {"value": "conversation.started", "label": "Conversation started"},
+    {"value": "lead.created", "label": "Lead created"},
+    {"value": "handoff.requested", "label": "Human handoff requested"},
+    {"value": "booking.offered", "label": "Booking link offered"},
+    {"value": "conversation.ended", "label": "Conversation ended (idle timeout)"},
+    {"value": "message.created", "label": "Message created"},
+]
+
+DEFAULT_WEBHOOK_EVENTS = ["lead.created"]
+
 INTEGRATION_TYPES: dict[str, dict] = {
     "email": {
         "label": "Email notifications",
@@ -14,6 +29,13 @@ INTEGRATION_TYPES: dict[str, dict] = {
             {"key": "notify_on_lead", "label": "Email on every new lead", "type": "boolean", "default": True},
             {"key": "smtp_host", "label": "SMTP host (blank = server default)", "type": "text"},
             {"key": "smtp_port", "label": "SMTP port", "type": "number"},
+            {
+                "key": "smtp_mode",
+                "label": "SMTP security mode",
+                "type": "select",
+                "options": ["default", "starttls", "ssl", "none"],
+                "default": "default",
+            },
             {"key": "smtp_user", "label": "SMTP user", "type": "text"},
             {"key": "smtp_password", "label": "SMTP password", "type": "password", "secret": True},
             {"key": "from_email", "label": "From address", "type": "text"},
@@ -21,15 +43,36 @@ INTEGRATION_TYPES: dict[str, dict] = {
     },
     "crm_webhook": {
         "label": "CRM / Webhook",
-        "description": "POST every captured lead as JSON to a CRM, Zapier, Make or n8n webhook.",
+        "description": "POST events and captured leads to a CRM API, Zapier, Make or n8n webhook.",
         "fields": [
             {
-                "key": "crm_type", "label": "CRM provider", "type": "select",
+                "key": "crm_type",
+                "label": "CRM provider",
+                "type": "select",
                 "options": ["HubSpot", "Salesforce", "Zoho CRM", "Pipedrive", "Other"],
                 "default": "Other",
             },
-            {"key": "url", "label": "Webhook URL", "type": "text", "required": True},
-            {"key": "secret", "label": "Shared secret (sent as X-Webhook-Secret)", "type": "password", "secret": True},
+            {"key": "url", "label": "Webhook / API URL", "type": "text", "required": True},
+            {
+                "key": "auth_token",
+                "label": "Bearer token / API key (optional)",
+                "type": "password",
+                "secret": True,
+            },
+            {
+                "key": "secret",
+                "label": "Signing secret (X-Webhook-Signature & X-Webhook-Secret)",
+                "type": "password",
+                "secret": True,
+            },
+            {
+                "key": "events",
+                "label": "Events",
+                "type": "multiselect",
+                "options": [e["value"] for e in WEBHOOK_EVENTS],
+                "option_labels": {e["value"]: e["label"] for e in WEBHOOK_EVENTS},
+                "default": DEFAULT_WEBHOOK_EVENTS,
+            },
         ],
     },
     "booking": {
@@ -68,7 +111,29 @@ def secret_keys(integration_type: str) -> set[str]:
 
 
 def mask_config(integration_type: str, config: dict) -> dict:
-    return {k: (SECRET_MASK if k in secret_keys(integration_type) and v else v) for k, v in config.items()}
+    return {k: (SECRET_MASK if k in secret_keys(integration_type) and v else v) for k, v in (config or {}).items()}
+
+
+def encrypt_integration_config(integration_type: str, config: dict[str, Any]) -> dict[str, Any]:
+    """Encrypt secret fields in an integration config dictionary before persisting to DB."""
+    encrypted = dict(config or {})
+    for key in secret_keys(integration_type):
+        val = encrypted.get(key)
+        if val not in (None, "", {}, SECRET_MASK):
+            encrypted[key] = encrypt_secret(val)
+    return encrypted
+
+
+def decrypt_integration_config(integration_type: str, config: dict[str, Any]) -> dict[str, Any]:
+    """Decrypt secret fields in an integration config dictionary for runtime delivery."""
+    decrypted = dict(config or {})
+    spec_fields = {f["key"]: f for f in INTEGRATION_TYPES.get(integration_type, {}).get("fields", [])}
+    for key in secret_keys(integration_type):
+        val = decrypted.get(key)
+        if val not in (None, "", {}):
+            is_json = spec_fields.get(key, {}).get("type") == "json"
+            decrypted[key] = decrypt_secret(val, parse_json=is_json)
+    return decrypted
 
 
 def merge_config(integration_type: str, old: dict, new: dict) -> dict:
@@ -78,3 +143,13 @@ def merge_config(integration_type: str, old: dict, new: dict) -> dict:
         if merged.get(key) == SECRET_MASK:
             merged[key] = old.get(key, "")
     return merged
+
+
+def subscribed_events(config: dict | None) -> list[str]:
+    """Return the configured webhook event list, preserving legacy default ['lead.created']."""
+    if not config or "events" not in config or config["events"] is None:
+        return list(DEFAULT_WEBHOOK_EVENTS)
+    events = config["events"]
+    if isinstance(events, list):
+        return [str(e) for e in events if e]
+    return list(DEFAULT_WEBHOOK_EVENTS)

@@ -1,7 +1,6 @@
 from app.ai.tools.base import Tool, ToolContext
 from app.ai.tools.registry import register
-from app.integrations.email import send_email
-from app.services.notifications import run_in_background
+from app.services.notifications import notify_handoff
 
 
 @register
@@ -23,13 +22,14 @@ class HandoffToHumanTool(Tool):
     requires_integration = "email"
 
     def run(self, ctx: ToolContext, summary: str = "", contact: str = "", **_) -> dict:
-        config = dict(ctx.integration("email").config)
-        body = (
-            f"A visitor asked to talk to a human on chatbot '{ctx.chatbot.name}'.\n\n"
-            f"Summary: {summary}\nContact: {contact or 'not provided'}\n"
-            f"Page: {ctx.conversation.page_url}\nConversation ID: {ctx.conversation.id}\n"
+        notify_handoff(
+            ctx.db,
+            ctx.chatbot,
+            ctx.conversation,
+            ctx.integrations,
+            summary=summary,
+            contact=contact,
         )
-        run_in_background(send_email, config, f"[{ctx.chatbot.name}] Human handoff requested", body)
         ctx.conversation.meta = {**(ctx.conversation.meta or {}), "handoff": True}
         ctx.db.commit()
         message = "I've notified the team; someone will reach out shortly."

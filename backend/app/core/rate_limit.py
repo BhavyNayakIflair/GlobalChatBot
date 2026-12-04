@@ -53,11 +53,30 @@ class RedisRateLimiter:
     """
 
     def __init__(self, limit: int, window_seconds: int = 60):
-        self.limit = limit
+        self._limit = limit
         self.window = window_seconds
-        self.redis = get_redis()
         self.prefix = "rate"
         self.fallback = InMemoryRateLimiter(limit, window_seconds)
+        self._redis_override = None
+
+    @property
+    def limit(self) -> int:
+        return self._limit
+
+    @limit.setter
+    def limit(self, value: int) -> None:
+        self._limit = value
+        self.fallback.limit = value
+
+    @property
+    def redis(self):
+        if self._redis_override is not None:
+            return self._redis_override
+        return get_redis()
+
+    @redis.setter
+    def redis(self, value) -> None:
+        self._redis_override = value
 
     def _redis_key(self, key: str) -> str:
         return f"{self.prefix}:{key}"
@@ -75,7 +94,7 @@ class RedisRateLimiter:
             current = self.redis.eval(script, 1, r_key, self.window)
             return int(current) <= self.limit
         except redis.RedisError:
-            logger.exception("Redis rate limiter unavailable; using process-local fallback")
+            logger.warning("Redis rate limiter unavailable; using process-local fallback")
             return self.fallback.allow(key)
 
     def reset(self) -> None:
@@ -83,7 +102,7 @@ class RedisRateLimiter:
             for key in self.redis.scan_iter(f"{self.prefix}:*"):
                 self.redis.delete(key)
         except redis.RedisError:
-            logger.exception("Could not reset Redis rate-limit keys")
+            logger.debug("Could not reset Redis rate-limit keys")
         self.fallback.reset()
 
 

@@ -136,15 +136,22 @@ def dashboard_stats(db: DB, user: CurrentUser):
     }
 
 
-@router.get("/integration-calls")
+@router.get("/integration-calls", response_model=list[IntegrationCallOut])
 def list_integration_calls(
-    db: DB, user: CurrentUser, chatbot_id: str | None = None,
-    conversation_id: str | None = None, limit: int = Query(100, le=500), offset: int = 0,
+    db: DB,
+    user: CurrentUser,
+    chatbot_id: str | None = None,
+    conversation_id: str | None = None,
+    integration_id: str | None = None,
+    limit: int = Query(100, le=500),
+    offset: int = 0,
 ):
     ids = _scope(db, user, chatbot_id)
     query = select(IntegrationCall).where(IntegrationCall.chatbot_id.in_(ids))
     if conversation_id:
         query = query.where(IntegrationCall.conversation_id == conversation_id)
+    if integration_id:
+        query = query.where(IntegrationCall.integration_id == integration_id)
     return db.scalars(query.order_by(IntegrationCall.created_at.desc()).limit(limit).offset(offset)).all()
 
 
