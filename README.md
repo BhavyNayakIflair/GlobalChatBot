@@ -103,10 +103,13 @@ For production, do not use NVIDIA trial inference as an SLA-backed service: moni
 - Knowledge URL ingestion, custom API tools and CRM webhooks use the shared outbound HTTP client (`app/core/safe_http.py`). By default it rejects non-public DNS results, pins the checked address for the connection, validates each ingestion redirect before following it, disallows redirects for credentialed POSTs, caps response bodies at 5 MiB, and requires HTTPS on port 443. For self-hosted webhooks (e.g. n8n on `http://localhost:5678` or Docker `http://n8n:5678`), add exact hosts, `host:port`, or CIDRs to `OUTBOUND_ALLOWED_HOSTS` (cloud metadata ranges like `169.254.0.0/16` remain always blocked).
 - Integration secrets (`secret`, `auth_token`, `smtp_password`, `headers`) are encrypted at rest with Fernet (`INTEGRATION_ENCRYPTION_KEY`, supporting comma-separated rotation keys) and decrypted only inside the worker or test runner.
 - CRM webhook deliveries and emails are queued via Redis (failing soft to DB-backed `queued` status for the worker sweeper when Redis is down) and support `conversation.started`, `lead.created`, `handoff.requested`, `booking.offered`, `conversation.ended`, and `message.created`, HMAC-SHA256 signatures (`X-Webhook-Signature`), CRM presets, SMTP `none`/`starttls`/`ssl` modes, and **Send test** in the Integrations UI. See [docs/webhooks.md](docs/webhooks.md) for payload schemas and an n8n setup example.
-- To use NVIDIA's hosted reranker for hybrid retrieval, set `RERANKER_PROVIDER=nvidia` and provide `NVIDIA_RERANK_API_KEY` (or a key with reranker access in `NVIDIA_API_KEY`). It calls NVIDIA's reranking endpoint; on a logged provider/API error it falls back to the local keyword reranker. The Parse model is not yet integrated into document uploads.
+- To use NVIDIA's hosted reranker for hybrid retrieval, set `RERANKER_PROVIDER=nvidia` and provide `NVIDIA_RERANK_API_KEY` (or a key with reranker access in `NVIDIA_API_KEY`). It calls NVIDIA's reranking endpoint; on a logged provider/API error it falls back to the local keyword reranker. Scanned PDFs automatically fall back to NVIDIA Nemotron Parse when `NVIDIA_API_KEY` is configured and extracted text is minimal.
 
-Tests: `cd backend && venv/bin/python -m pytest` (SQLite + mock LLM, no services needed).
-RAG Evaluation: `cd backend && venv/bin/python -m scripts.eval_rag` (runs golden-question retrieval hit-rate and answer checks against the mock provider).
+Tests & Quality Checks:
+- Backend tests + coverage: `cd backend && venv/bin/python -m pytest --cov=app --cov-fail-under=80` (SQLite + mock LLM, no external services required).
+- RAG Evaluation: `cd backend && venv/bin/python -m scripts.eval_rag` (golden-question retrieval hit-rate and answer checks against the mock provider).
+- Admin dashboard: `cd frontend/admin && npm run lint && npm run test && npm run build`
+- Embeddable widget: `cd frontend/widget && npm run lint && npm run test && npm run build`
 
 ## Putting a bot on a live website
 
@@ -132,9 +135,8 @@ docker compose --env-file .env.production -f docker-compose.prod.yml up -d --bui
 Before going live:
 - Set a strong `SECRET_KEY`, `APP_ENV=production`, `PUBLIC_BASE_URL=https://api.yourdomain.com`.
 - Build the admin with `VITE_API_URL=https://api.yourdomain.com` (compose build arg).
-- Put the API behind HTTPS (nginx/Caddy/Cloud load balancer). Disable response buffering for
-  `/api/public/*/chat/stream` (the API already sends `X-Accel-Buffering: no` for nginx).
-- The rate limiter is in-memory. With more than one API replica, move it to Redis (`app/core/rate_limit.py`).
+- Put the API behind HTTPS (`deploy/Caddyfile` handles automatic HTTPS, HSTS, security headers, and SSE buffering disablement).
+- Rate limiting and login lockouts automatically use Redis when `REDIS_URL` is configured, with a process-local fallback for dev/single-node setups.
 
 ## Project layout
 
