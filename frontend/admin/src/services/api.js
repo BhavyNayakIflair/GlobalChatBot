@@ -124,6 +124,17 @@ export const knowledgeApi = {
     form.append('file', file)
     return data(api.post(`/chatbots/${botId}/knowledge/file`, form))
   },
+  enqueueText: (botId, body) => data(api.post(`/chatbots/${botId}/jobs/text`, body)),
+  enqueueUrl: (botId, body) => data(api.post(`/chatbots/${botId}/jobs/crawl`, body)),
+  enqueueUpload: (botId, file, title = '') => {
+    const form = new FormData()
+    form.append('file', file)
+    if (title) form.append('title', title)
+    return data(api.post(`/chatbots/${botId}/jobs/upload`, form))
+  },
+  resync: (botId, docId) => data(api.post(`/chatbots/${botId}/knowledge/${docId}/resync`)),
+  updateSchedule: (botId, docId, sync_interval_hours) =>
+    data(api.patch(`/chatbots/${botId}/knowledge/${docId}/schedule`, { sync_interval_hours })),
   remove: (botId, docId) => data(api.delete(`/chatbots/${botId}/knowledge/${docId}`)),
 }
 

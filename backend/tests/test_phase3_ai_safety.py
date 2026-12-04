@@ -26,7 +26,7 @@ def test_prompt_injection_delimiters_and_output_safety(client, auth, chatbot):
         conv = Conversation(chatbot_id=bot.id, visitor_id="v-inj")
         db.add(conv)
         db.commit()
-        messages, sources = ChatEngine(db, bot, conv)._system_messages("Where is your office?")
+        messages, sources, _citations = ChatEngine(db, bot, conv)._system_messages("Where is your office?")
         assert sources == ["Injected Page"]
         knowledge_msg = messages[-1]["content"]
         assert safety.UNTRUSTED_START in knowledge_msg

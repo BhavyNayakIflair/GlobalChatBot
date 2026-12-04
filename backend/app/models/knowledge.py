@@ -1,5 +1,7 @@
+from datetime import datetime
+
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import JSON, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import DateTime, JSON, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.dialects.postgresql import TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import TypeDecorator
@@ -21,7 +23,6 @@ class TSVectorType(TypeDecorator):
 
 
 class EmbeddingVector(TypeDecorator):
-
     """pgvector `vector(n)` on PostgreSQL; JSON elsewhere so tests can run on SQLite."""
 
     impl = JSON
@@ -48,6 +49,12 @@ class KnowledgeDocument(IdMixin, TimestampMixin, Base):
     source_type: Mapped[str] = mapped_column(String(20), default="text")  # text | url | file
     source: Mapped[str] = mapped_column(String(1000), default="")
     content: Mapped[str] = mapped_column(Text)
+    content_hash: Mapped[str] = mapped_column(String(64), default="", index=True)
+    status: Mapped[str] = mapped_column(String(30), default="ready")  # queued | processing | ready | failed
+    sync_interval_hours: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    next_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    meta: Mapped[dict] = mapped_column(JSON, default=dict)
 
     chunks: Mapped[list["KnowledgeChunk"]] = relationship(
         back_populates="document", cascade="all, delete-orphan", order_by="KnowledgeChunk.position"
@@ -74,11 +81,11 @@ class KnowledgeChunk(IdMixin, Base):
     chatbot_id: Mapped[str] = mapped_column(ForeignKey("chatbots.id", ondelete="CASCADE"), index=True)
     position: Mapped[int] = mapped_column(Integer, default=0)
     content: Mapped[str] = mapped_column(Text)
+    source_meta: Mapped[dict] = mapped_column(JSON, default=dict)
     # Full-text search vector for PostgreSQL GIN index
     tsv: Mapped[str | None] = mapped_column(TSVectorType(), nullable=True)
     # Null until embedded; `embedding_model` records which Embedder produced the vector.
     embedding: Mapped[list[float] | None] = mapped_column(EmbeddingVector(settings.embedding_dimensions))
     embedding_model: Mapped[str | None] = mapped_column(String(100))
-
 
     document: Mapped[KnowledgeDocument] = relationship(back_populates="chunks")

@@ -1,13 +1,17 @@
 """Background job tracking and management endpoints for the Admin UI."""
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+import base64
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from sqlalchemy import select
 
+from app.ai.parsers import FileValidationError, validate_upload_file
 from app.api.deps import DB, OwnedChatbot, require_role
+from app.core.config import settings
 from app.core.jobs import enqueue_job, get_worker_heartbeat, requeue_job
 from app.models import User
 from app.models.job import Job
-from app.schemas import JobOut, KnowledgeUrlCreate
+from app.schemas import JobOut, KnowledgeTextCreate, KnowledgeUrlCreate
 
 router = APIRouter(tags=["jobs"])
 
@@ -69,16 +73,87 @@ def enqueue_url_crawl(
     db: DB,
     user: User = Depends(require_role("owner", "admin")),
 ):
-    """Enqueue an asynchronous URL crawl job with status and progress reporting."""
+    """Enqueue an asynchronous URL/website crawl job with status and progress reporting."""
     job = enqueue_job(
         db,
         job_type="url_crawl",
-        payload={"url": body.url, "title": body.title, "chatbot_id": chatbot.id},
+        payload={
+            "url": body.url,
+            "title": body.title,
+            "chatbot_id": chatbot.id,
+            "crawl_site": body.crawl_site,
+            "max_pages": body.max_pages,
+            "max_depth": body.max_depth,
+            "sync_interval_hours": body.sync_interval_hours,
+        },
         tenant_id=chatbot.tenant_id,
         chatbot_id=chatbot.id,
         max_retries=3,
     )
     return job
+
+
+@router.post("/chatbots/{chatbot_id}/jobs/text", response_model=JobOut, status_code=202)
+def enqueue_text_ingestion(
+    body: KnowledgeTextCreate,
+    chatbot: OwnedChatbot,
+    db: DB,
+    user: User = Depends(require_role("owner", "admin")),
+):
+    """Enqueue an asynchronous text knowledge ingestion job."""
+    return enqueue_job(
+        db,
+        job_type="file_ingestion",
+        payload={
+            "chatbot_id": chatbot.id,
+            "title": body.title,
+            "content": body.content,
+            "source_type": "text",
+            "source": "",
+        },
+        tenant_id=chatbot.tenant_id,
+        chatbot_id=chatbot.id,
+        max_retries=3,
+    )
+
+
+@router.post("/chatbots/{chatbot_id}/jobs/upload", response_model=JobOut, status_code=202)
+async def enqueue_file_upload(
+    chatbot: OwnedChatbot,
+    db: DB,
+    file: UploadFile = File(...),
+    title: str = Form(""),
+    user: User = Depends(require_role("owner", "admin")),
+):
+    """Validate an uploaded file (TXT/MD/CSV/JSON/HTML/PDF/DOCX) and enqueue background ingestion."""
+    name = file.filename or "upload.txt"
+    max_bytes = settings.knowledge_max_upload_bytes
+    raw = await file.read(max_bytes + 1)
+    if len(raw) > max_bytes:
+        raise HTTPException(
+            status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            f"File larger than {max_bytes // (1024 * 1024)} MB",
+        )
+    try:
+        validate_upload_file(name, raw)
+    except FileValidationError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+
+    return enqueue_job(
+        db,
+        job_type="file_ingestion",
+        payload={
+            "chatbot_id": chatbot.id,
+            "title": title or name,
+            "filename": name,
+            "source_type": "file",
+            "source": name,
+            "content_b64": base64.b64encode(raw).decode("ascii"),
+        },
+        tenant_id=chatbot.tenant_id,
+        chatbot_id=chatbot.id,
+        max_retries=3,
+    )
 
 
 @router.post("/chatbots/{chatbot_id}/jobs/reindex", response_model=JobOut, status_code=202)

@@ -123,6 +123,11 @@ class Settings(BaseSettings):
     fallback_provider_order: str = "nvidia,openai,anthropic,gemini"
     model_allowlist_by_plan: dict[str, list[str]] = {}
 
+    # Knowledge ingestion & crawling
+    knowledge_max_upload_bytes: int = 10 * 1024 * 1024  # 10 MB
+    crawl_max_pages: int = 25
+    crawl_max_depth: int = 2
+
     # Public widget protection
     rate_limit_per_minute: int = 30
     trusted_proxy_ips: list[str] = []

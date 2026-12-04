@@ -4,6 +4,7 @@ Run with:
     python -m app.worker
 """
 
+import base64
 import logging
 import signal
 import time
@@ -12,13 +13,16 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.ai.crawler import crawl_website
 from app.ai.embeddings import get_embedder
 from app.ai.knowledge import add_document, chunks_needing_embedding, embed_chunks, fetch_url
+from app.ai.parsers import extract_document_text
 from app.core.config import settings
 from app.core.database import SessionLocal
 from app.core.jobs import (
     JOB_QUEUE_KEY,
     clear_worker_heartbeat,
+    enqueue_job,
     process_next_queued_job,
     record_worker_heartbeat,
     register_handler,
@@ -29,7 +33,7 @@ from app.integrations import decrypt_integration_config
 from app.integrations.crm import deliver_webhook
 from app.integrations.delivery import DeliveryResult
 from app.integrations.email import send_email_detailed
-from app.models import Chatbot, Conversation, Integration, IntegrationCall
+from app.models import Chatbot, Conversation, Integration, IntegrationCall, KnowledgeDocument
 from app.models.job import Job
 from app.services.notifications import dispatch_webhook_event
 
@@ -83,14 +87,60 @@ def handle_url_crawl(db: Session, job: Job) -> dict:
     if not url or not chatbot_id:
         raise ValueError("Missing url or chatbot_id in job payload")
 
-    logger.info("Crawling URL for chatbot %s: %s", chatbot_id, url)
-    update_job_progress(db, job.id, 20)
+    crawl_site = bool(job.payload.get("crawl_site"))
+    max_pages = int(job.payload.get("max_pages") or settings.crawl_max_pages)
+    max_depth = int(job.payload.get("max_depth") or settings.crawl_max_depth)
+    sync_interval = job.payload.get("sync_interval_hours")
+    existing_doc_id = job.payload.get("document_id")
+    existing_doc = db.get(KnowledgeDocument, existing_doc_id) if existing_doc_id else None
+
+    logger.info("Crawling URL for chatbot %s (crawl_site=%s): %s", chatbot_id, crawl_site, url)
+    update_job_progress(db, job.id, 15)
+
+    if crawl_site and not existing_doc:
+        pages = crawl_website(url, max_pages=max_pages, max_depth=max_depth, use_sitemap=True)
+        if not pages:
+            raise RuntimeError("No readable pages found while crawling website")
+        doc_ids = []
+        total_chunks = 0
+        for idx, page in enumerate(pages, start=1):
+            doc = add_document(
+                db,
+                chatbot_id,
+                page.title or page.url,
+                page.text,
+                source_type="url",
+                source=page.url,
+                sync_interval_hours=sync_interval,
+                meta={"crawled_from": url, "url": page.url},
+            )
+            doc_ids.append(doc.id)
+            total_chunks += len(doc.chunks)
+            update_job_progress(db, job.id, 15 + int((idx / len(pages)) * 80))
+        return {
+            "document_id": doc_ids[0],
+            "document_ids": doc_ids,
+            "pages_crawled": len(pages),
+            "chunks_count": total_chunks,
+        }
 
     title, text = fetch_url(url)
-    update_job_progress(db, job.id, 50)
+    if not text.strip():
+        raise RuntimeError("No readable text found at that URL")
+    update_job_progress(db, job.id, 55)
 
     doc_title = title or job.payload.get("title") or url
-    doc = add_document(db, chatbot_id, doc_title, text, source_type="url", source=url)
+    doc = add_document(
+        db,
+        chatbot_id,
+        doc_title,
+        text,
+        source_type="url",
+        source=url,
+        sync_interval_hours=sync_interval if sync_interval is not None else (existing_doc.sync_interval_hours if existing_doc else None),
+        meta={"url": url},
+        existing_doc=existing_doc,
+    )
     update_job_progress(db, job.id, 90)
 
     return {"document_id": doc.id, "chunks_count": len(doc.chunks), "title": doc.title}
@@ -100,17 +150,40 @@ def handle_file_ingestion(db: Session, job: Job) -> dict:
     chatbot_id = job.chatbot_id or job.payload.get("chatbot_id")
     title = job.payload.get("title", "Untitled Document")
     content = job.payload.get("content", "")
+    content_b64 = job.payload.get("content_b64", "")
+    filename = job.payload.get("filename") or job.payload.get("source") or "upload.txt"
     source_type = job.payload.get("source_type", "text")
     source = job.payload.get("source", "")
+    extraction_meta: dict = {}
 
-    if not chatbot_id or not content:
+    if not chatbot_id or (not content and not content_b64):
         raise ValueError("Missing chatbot_id or content in file ingestion payload")
 
-    update_job_progress(db, job.id, 30)
-    doc = add_document(db, chatbot_id, title, content, source_type=source_type, source=source)
+    update_job_progress(db, job.id, 25)
+    if content_b64:
+        raw = base64.b64decode(content_b64.encode("ascii"))
+        content, extraction_meta = extract_document_text(filename, raw)
+        if not content.strip():
+            raise ValueError("No readable text could be extracted from file")
+
+    update_job_progress(db, job.id, 60)
+    doc = add_document(
+        db,
+        chatbot_id,
+        title,
+        content,
+        source_type=source_type,
+        source=source,
+        meta=extraction_meta,
+    )
     update_job_progress(db, job.id, 90)
 
-    return {"document_id": doc.id, "chunks_count": len(doc.chunks), "title": doc.title}
+    return {
+        "document_id": doc.id,
+        "chunks_count": len(doc.chunks),
+        "title": doc.title,
+        "duplicate": bool((doc.meta or {}).get("duplicate_skipped")),
+    }
 
 
 def handle_crm_webhook(db: Session, job: Job) -> dict:
@@ -212,6 +285,48 @@ def sweep_idle_conversations(limit: int = 50) -> int:
     return ended
 
 
+def sweep_due_knowledge_syncs(limit: int = 20) -> int:
+    """Enqueue url_crawl jobs for knowledge documents whose scheduled re-sync is due."""
+    now = datetime.now(timezone.utc)
+    enqueued = 0
+    with SessionLocal() as db:
+        docs = list(
+            db.scalars(
+                select(KnowledgeDocument)
+                .where(
+                    KnowledgeDocument.source_type == "url",
+                    KnowledgeDocument.sync_interval_hours.is_not(None),
+                    KnowledgeDocument.next_sync_at.is_not(None),
+                    KnowledgeDocument.next_sync_at <= now,
+                )
+                .order_by(KnowledgeDocument.next_sync_at.asc())
+                .limit(limit)
+            ).all()
+        )
+        for doc in docs:
+            bot = db.get(Chatbot, doc.chatbot_id)
+            if not bot:
+                continue
+            doc.next_sync_at = now + timedelta(hours=int(doc.sync_interval_hours or 24))
+            db.commit()
+            enqueue_job(
+                db,
+                job_type="url_crawl",
+                payload={
+                    "url": doc.source,
+                    "title": doc.title,
+                    "chatbot_id": doc.chatbot_id,
+                    "document_id": doc.id,
+                    "sync_interval_hours": doc.sync_interval_hours,
+                },
+                tenant_id=bot.tenant_id,
+                chatbot_id=doc.chatbot_id,
+                max_retries=3,
+            )
+            enqueued += 1
+    return enqueued
+
+
 # Register all standard job handlers
 register_handler("url_crawl", handle_url_crawl)
 register_handler("file_ingestion", handle_file_ingestion)
@@ -244,6 +359,7 @@ def run_worker_loop() -> None:
                 try:
                     sweep_due_jobs(process_directly_if_no_redis=True)
                     sweep_idle_conversations()
+                    sweep_due_knowledge_syncs()
                 except Exception:
                     logger.exception("Sweeper iteration failed")
             if not did_work and running:

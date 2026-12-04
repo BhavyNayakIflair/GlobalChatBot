@@ -5,12 +5,14 @@ scoring, merged with reciprocal rank fusion. Keyword search catches exact names,
 vectors catch paraphrases ("cost" vs "pricing"). If embedding fails, chat falls back to BM25.
 """
 
+import hashlib
 import logging
 import math
 import re
 from collections import Counter
+from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
-from typing import Protocol
+from typing import Any, Protocol
 
 import httpx
 from sqlalchemy import Float, func, or_, select, text
@@ -98,21 +100,115 @@ def chunk_text(text: str, size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) 
     return chunks
 
 
+def compute_content_hash(content: str) -> str:
+    normalized = re.sub(r"\s+", " ", content or "").strip()
+    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+
+
+def _chunk_source_meta(
+    chunk_content: str,
+    position: int,
+    title: str,
+    source_type: str,
+    source: str,
+    extra: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    meta: dict[str, Any] = {
+        "title": title[:300],
+        "source_type": source_type,
+        "source": source[:1000],
+        "position": position,
+    }
+    if chunk_content.startswith("[") and "]\n" in chunk_content:
+        meta["section"] = chunk_content[1 : chunk_content.index("]\n")][:200]
+    if extra:
+        meta.update(extra)
+    return meta
+
+
 def add_document(
-    db: Session, chatbot_id: str, title: str, content: str, source_type: str = "text", source: str = ""
+    db: Session,
+    chatbot_id: str,
+    title: str,
+    content: str,
+    source_type: str = "text",
+    source: str = "",
+    *,
+    sync_interval_hours: int | None = None,
+    meta: dict[str, Any] | None = None,
+    deduplicate: bool = True,
+    existing_doc: KnowledgeDocument | None = None,
 ) -> KnowledgeDocument:
-    doc = KnowledgeDocument(
-        chatbot_id=chatbot_id, title=title[:300], content=content, source_type=source_type, source=source[:1000]
-    )
+    content_hash = compute_content_hash(content)
+    now = datetime.now(timezone.utc)
+
+    if deduplicate and existing_doc is None and content_hash:
+        duplicate = db.scalar(
+            select(KnowledgeDocument).where(
+                KnowledgeDocument.chatbot_id == chatbot_id,
+                KnowledgeDocument.content_hash == content_hash,
+            )
+        )
+        if duplicate:
+            dup_meta = dict(duplicate.meta or {})
+            dup_meta["duplicate_skipped"] = True
+            duplicate.meta = dup_meta
+            db.commit()
+            return duplicate
+
+    next_sync = now + timedelta(hours=sync_interval_hours) if sync_interval_hours else None
+    doc_meta = dict(meta or {})
+
+    if existing_doc is not None:
+        if existing_doc.content_hash == content_hash and existing_doc.chunks:
+            existing_doc.last_synced_at = now
+            existing_doc.next_sync_at = next_sync
+            existing_doc.status = "ready"
+            db.commit()
+            db.refresh(existing_doc)
+            return existing_doc
+        doc = existing_doc
+        doc.title = title[:300]
+        doc.content = content
+        doc.content_hash = content_hash
+        doc.status = "ready"
+        doc.sync_interval_hours = sync_interval_hours
+        doc.last_synced_at = now
+        doc.next_sync_at = next_sync
+        doc.meta = doc_meta
+        doc.chunks.clear()
+        db.flush()
+    else:
+        doc = KnowledgeDocument(
+            chatbot_id=chatbot_id,
+            title=title[:300],
+            source_type=source_type,
+            source=source[:1000],
+            content=content,
+            content_hash=content_hash,
+            status="ready",
+            sync_interval_hours=sync_interval_hours,
+            last_synced_at=now if source_type == "url" else None,
+            next_sync_at=next_sync,
+            meta=doc_meta,
+        )
+
     doc.chunks = [
-        KnowledgeChunk(chatbot_id=chatbot_id, position=i, content=chunk) for i, chunk in enumerate(chunk_text(content))
+        KnowledgeChunk(
+            chatbot_id=chatbot_id,
+            position=i,
+            content=chunk,
+            source_meta=_chunk_source_meta(chunk, i, title, source_type, source, doc_meta),
+        )
+        for i, chunk in enumerate(chunk_text(content))
     ]
     # On PostgreSQL, compute tsvector for FTS
     if db.get_bind().dialect.name == "postgresql":
         for chunk in doc.chunks:
             chunk.tsv = func.to_tsvector("english", f"{title}\n{chunk.content}")
     embed_chunks(doc.chunks)
-    db.add(doc)
+    if existing_doc is None:
+        db.add(doc)
     db.commit()
     db.refresh(doc)
     return doc

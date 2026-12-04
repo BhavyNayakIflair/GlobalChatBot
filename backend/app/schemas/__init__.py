@@ -163,6 +163,14 @@ class KnowledgeTextCreate(BaseModel):
 class KnowledgeUrlCreate(BaseModel):
     url: str = Field(pattern=r"^https?://")
     title: str | None = None
+    crawl_site: bool = False
+    max_pages: int = Field(default=10, ge=1, le=50)
+    max_depth: int = Field(default=2, ge=0, le=4)
+    sync_interval_hours: int | None = Field(default=None, ge=1, le=720)
+
+
+class KnowledgeSyncScheduleUpdate(BaseModel):
+    sync_interval_hours: int | None = Field(default=None, ge=1, le=720)
 
 
 class KnowledgeDocumentOut(ORMModel):
@@ -170,6 +178,12 @@ class KnowledgeDocumentOut(ORMModel):
     title: str
     source_type: str
     source: str
+    content_hash: str = ""
+    status: str = "ready"
+    sync_interval_hours: int | None = None
+    last_synced_at: datetime | None = None
+    next_sync_at: datetime | None = None
+    meta: dict[str, Any] = {}
     created_at: datetime
     chunk_count: int = 0
     characters: int = 0
