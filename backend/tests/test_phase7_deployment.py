@@ -54,10 +54,14 @@ def test_widget_asset_long_cache_when_versioned():
 
     async def run(qs: bytes):
         messages = []
+
+        async def send(msg):
+            messages.append(msg)
+
         await middleware(
             {"type": "http", "method": "GET", "path": "/widget/chatbot-widget.js", "query_string": qs, "headers": []},
             lambda: None,
-            messages.append,
+            send,
         )
         return dict(messages[0]["headers"])
 
