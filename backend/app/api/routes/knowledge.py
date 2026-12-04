@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
 import httpx
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from sqlalchemy import func, select
 
 from app.ai.knowledge import add_document, fetch_url
@@ -39,7 +39,13 @@ def _get_doc(db, chatbot, document_id) -> KnowledgeDocument:
 
 
 @router.get("", response_model=list[KnowledgeDocumentOut])
-def list_documents(chatbot: OwnedChatbot, db: DB, user: User = Depends(require_role("owner", "admin", "member"))):
+def list_documents(
+    chatbot: OwnedChatbot,
+    db: DB,
+    user: User = Depends(require_role("owner", "admin", "member")),
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+):
     counts = dict(
         db.execute(
             select(KnowledgeChunk.document_id, func.count())
@@ -51,6 +57,8 @@ def list_documents(chatbot: OwnedChatbot, db: DB, user: User = Depends(require_r
         select(KnowledgeDocument)
         .where(KnowledgeDocument.chatbot_id == chatbot.id)
         .order_by(KnowledgeDocument.created_at.desc())
+        .limit(limit)
+        .offset(offset)
     ).all()
     return [_out(d, counts.get(d.id, 0)) for d in docs]
 

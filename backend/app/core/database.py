@@ -25,20 +25,23 @@ def _build_async_url(url: str) -> str:
 def _engine_kwargs(url: str) -> dict:
     if url.startswith("sqlite"):
         sync_kwargs = {"connect_args": {"check_same_thread": False}}
+        async_kwargs = {}
     else:
-        sync_kwargs = {
+        pool_kwargs = {
             "pool_pre_ping": True,
             "pool_size": settings.db_pool_size,
             "max_overflow": settings.db_max_overflow,
             "pool_timeout": settings.db_pool_timeout,
             "pool_recycle": settings.db_pool_recycle,
         }
+        sync_kwargs = dict(pool_kwargs)
+        async_kwargs = dict(pool_kwargs)
     return {
         "sync_url": url,
         "async_url": _build_async_url(url),
         "sync_kwargs": sync_kwargs,
+        "async_kwargs": async_kwargs,
     }
-
 
 
 # --- sync engine (kept for existing sync routes) ---
@@ -47,7 +50,7 @@ engine = create_engine(engine_kwargs["sync_url"], **engine_kwargs["sync_kwargs"]
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
 # --- async engine ---
-async_engine = create_async_engine(engine_kwargs["async_url"], future=True, echo=False)
+async_engine = create_async_engine(engine_kwargs["async_url"], future=True, echo=False, **engine_kwargs["async_kwargs"])
 AsyncSessionLocal = async_sessionmaker(bind=async_engine, autoflush=False, expire_on_commit=False)
 
 

@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.ai.engine import ChatEngine
 from app.api.deps import DB
+from app.core.cache import get_cached_bot_config, set_cached_bot_config
 from app.core.config import settings
 from app.core.widget_token import generate_widget_token, verify_widget_token
 
@@ -170,9 +171,35 @@ def _get_or_create_conversation(db: Session, chatbot: Chatbot, body: ChatRequest
 
 @router.get("/chatbots/{public_key}/config", response_model=WidgetConfig)
 def widget_config(public_key: str, request: Request, db: DB):
-    # Load chatbot first
+    cached = get_cached_bot_config(public_key)
+    if cached:
+        # Enforce allowed_domains and is_active from cached config
+        if not cached.get("is_active", True):
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Chatbot not found")
+        dummy = Chatbot(allowed_domains=cached.get("allowed_domains") or [], is_active=True)
+        if not _domain_allowed(dummy, _origin_host(request)):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "This website is not allowed to use this chatbot")
+        return WidgetConfig(
+            name=cached["name"],
+            welcome_message=cached["welcome_message"],
+            suggested_questions=cached["suggested_questions"],
+            theme=cached["theme"],
+            widget_token=generate_widget_token(public_key),
+            turnstile_site_key=settings.turnstile_site_key or None,
+        )
+
     chatbot = load_public_chatbot(db, public_key, request)
-    # Generate a short‑lived signed token for the widget
+    set_cached_bot_config(
+        public_key,
+        {
+            "name": chatbot.name,
+            "welcome_message": chatbot.welcome_message,
+            "suggested_questions": chatbot.suggested_questions or [],
+            "theme": chatbot.theme or {},
+            "allowed_domains": chatbot.allowed_domains or [],
+            "is_active": chatbot.is_active,
+        },
+    )
     token = generate_widget_token(chatbot.public_key)
     return WidgetConfig(
         name=chatbot.name,

@@ -1,7 +1,7 @@
 import time
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import select
 
 from app.api.deps import DB, OwnedChatbot, require_role
@@ -56,9 +56,15 @@ def list_integrations(
     chatbot: OwnedChatbot,
     db: DB,
     user: User = Depends(require_role("owner", "admin", "member")),
+    limit: int = Query(100, ge=1, le=200),
+    offset: int = Query(0, ge=0),
 ):
     rows = db.scalars(
-        select(Integration).where(Integration.chatbot_id == chatbot.id).order_by(Integration.created_at)
+        select(Integration)
+        .where(Integration.chatbot_id == chatbot.id)
+        .order_by(Integration.created_at)
+        .limit(limit)
+        .offset(offset)
     ).all()
     return [_out(i) for i in rows]
 

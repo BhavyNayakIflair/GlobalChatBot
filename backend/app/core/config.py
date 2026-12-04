@@ -128,6 +128,13 @@ class Settings(BaseSettings):
     crawl_max_pages: int = 25
     crawl_max_depth: int = 2
 
+    # Observability & caching
+    log_format: str = ""  # json | text (defaults to json outside development)
+    sentry_dsn: str = ""
+    sentry_traces_sample_rate: float = 0.1
+    metrics_token: str = ""
+    hot_config_cache_ttl_seconds: int = 60
+
     # Public widget protection
     rate_limit_per_minute: int = 30
     trusted_proxy_ips: list[str] = []

@@ -8,6 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.observability import LLM_TOKENS
 from app.models.tenant import Tenant
 from app.models.usage import UsageLog
 
@@ -69,6 +70,8 @@ def record_usage(
     )
     db.add(log)
     db.commit()
+    LLM_TOKENS.labels(provider=provider, model=model, kind="prompt").inc(p_tokens)
+    LLM_TOKENS.labels(provider=provider, model=model, kind="completion").inc(c_tokens)
     return log
 
 

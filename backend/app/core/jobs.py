@@ -16,6 +16,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.core.database import SessionLocal
+from app.core.observability import JOB_EXECUTIONS, JOB_QUEUE_DEPTH, get_request_id, request_id_ctx
 from app.core.redis_client import get_redis
 from app.models.job import Job
 
@@ -51,13 +52,18 @@ def enqueue_job(
     execute_inline: bool = False,
 ) -> Job:
     """Create a Job record in the database and push its ID to Redis (fail-soft if Redis is down)."""
+    enriched_payload = dict(payload or {})
+    req_id = get_request_id()
+    if req_id and "_request_id" not in enriched_payload:
+        enriched_payload["_request_id"] = req_id
+
     job = Job(
         tenant_id=tenant_id,
         chatbot_id=chatbot_id,
         job_type=job_type,
         status="queued",
         progress=0,
-        payload=payload,
+        payload=enriched_payload,
         result={},
         retries=0,
         max_retries=max_retries,
@@ -133,6 +139,9 @@ def process_job(job_id: str) -> bool:
             db.commit()
             return False
 
+        req_id = (job.payload or {}).get("_request_id") or f"job-{job.id[:12]}"
+        req_token = request_id_ctx.set(str(req_id))
+
         job.status = "running"
         job.error_message = None
         db.commit()
@@ -145,6 +154,7 @@ def process_job(job_id: str) -> bool:
             job.next_retry_at = None
             job.completed_at = datetime.now(timezone.utc)
             db.commit()
+            JOB_EXECUTIONS.labels(job_type=job.job_type, status="completed").inc()
             logger.info("Job %s (%s) completed successfully", job.id, job.job_type)
             return True
         except Exception as exc:
@@ -156,6 +166,7 @@ def process_job(job_id: str) -> bool:
                 job.status = "dead_letter"
                 job.next_retry_at = None
                 db.commit()
+                JOB_EXECUTIONS.labels(job_type=job.job_type, status="dead_letter").inc()
                 try:
                     get_redis().rpush(JOB_DEAD_LETTER_KEY, job.id)
                 except Exception:
@@ -166,11 +177,14 @@ def process_job(job_id: str) -> bool:
                 job.status = "failed"
                 job.next_retry_at = next_at
                 db.commit()
+                JOB_EXECUTIONS.labels(job_type=job.job_type, status="failed").inc()
                 try:
                     get_redis().zadd(JOB_DELAYED_KEY, {job.id: next_at.timestamp()})
                 except Exception:
                     pass
             return False
+        finally:
+            request_id_ctx.reset(req_token)
 
 
 def sweep_due_jobs(*, process_directly_if_no_redis: bool = False, limit: int = 50) -> int:
@@ -269,3 +283,16 @@ def get_worker_heartbeat() -> dict[str, Any]:
         }
     except Exception:
         return {"redis_available": False, "worker_alive": False, "last_seen": None}
+
+
+def refresh_queue_depth_metric(db: Session) -> int:
+    """Update Prometheus gcb_job_queue_depth gauge from Redis/DB."""
+    from sqlalchemy import func
+
+    depth = 0
+    try:
+        depth = int(get_redis().llen(JOB_QUEUE_KEY))
+    except Exception:
+        depth = int(db.scalar(select(func.count(Job.id)).where(Job.status == "queued")) or 0)
+    JOB_QUEUE_DEPTH.set(depth)
+    return depth

@@ -29,6 +29,7 @@ from app.core.jobs import (
     sweep_due_jobs,
     update_job_progress,
 )
+from app.core.observability import INTEGRATION_DELIVERIES, configure_logging, init_sentry
 from app.integrations import decrypt_integration_config
 from app.integrations.crm import deliver_webhook
 from app.integrations.delivery import DeliveryResult
@@ -194,6 +195,7 @@ def handle_crm_webhook(db: Session, job: Job) -> dict:
 
     result = deliver_webhook(config, payload)
     _update_call(db, job, result)
+    INTEGRATION_DELIVERIES.labels(integration_type="crm_webhook", status="success" if result.ok else "failed").inc()
     if not result.ok:
         raise RuntimeError(result.error_message or "CRM webhook delivery failed")
     return {"delivered": True, "status_code": result.status_code, "latency_ms": result.latency_ms}
@@ -207,6 +209,7 @@ def handle_email_notification(db: Session, job: Job) -> dict:
 
     result = send_email_detailed(config, subject, body)
     _update_call(db, job, result)
+    INTEGRATION_DELIVERIES.labels(integration_type="email", status="success" if result.ok else "failed").inc()
     if not result.ok:
         raise RuntimeError(result.error_message or "Email notification delivery failed via SMTP")
     return {"sent": True, "latency_ms": result.latency_ms}
@@ -350,6 +353,8 @@ register_handler("reindex_embeddings", handle_reindex_embeddings)
 
 def run_worker_loop() -> None:
     """Continuously poll Redis queue for jobs, sweep pending/retryable jobs, and emit heartbeats."""
+    configure_logging()
+    init_sentry()
     logger.info("Worker started, listening on Redis queue: %s", JOB_QUEUE_KEY)
     running = True
 

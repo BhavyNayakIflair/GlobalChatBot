@@ -69,17 +69,24 @@ def list_conversations(
             .group_by(Message.conversation_id)
         ).all()
     ) if ids else {}
+
+    # Single batched query to avoid N+1 per-conversation lookup for last user message
+    last_messages: dict[str, str] = {}
+    if ids:
+        user_msgs = db.execute(
+            select(Message.conversation_id, Message.content)
+            .where(Message.conversation_id.in_(ids), Message.role == "user")
+            .order_by(Message.conversation_id, Message.created_at.desc())
+        ).all()
+        for cid, content in user_msgs:
+            if cid not in last_messages:
+                last_messages[cid] = (content or "")[:140]
+
     result = []
     for c in conversations:
         out = ConversationOut.model_validate(c)
         out.message_count = counts.get(c.id, 0)
-        last = db.scalar(
-            select(Message.content)
-            .where(Message.conversation_id == c.id, Message.role == "user")
-            .order_by(Message.created_at.desc())
-            .limit(1)
-        )
-        out.last_message = (last or "")[:140]
+        out.last_message = last_messages.get(c.id, "")
         result.append(out)
     return result
 
@@ -231,13 +238,15 @@ def list_leads(
     db: DB,
     user: User = Depends(require_role("owner", "admin", "member")),
     chatbot_id: str | None = None,
-    limit: int = Query(100, le=500),
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
 ):
     return db.scalars(
         select(Lead)
         .where(Lead.chatbot_id.in_(_scope(db, user, chatbot_id)))
         .order_by(Lead.created_at.desc())
         .limit(limit)
+        .offset(offset)
     ).all()
 
 

@@ -3,6 +3,7 @@
 import json
 import logging
 import re
+import time
 from collections.abc import AsyncIterator, Iterator
 
 from sqlalchemy import func, select
@@ -27,6 +28,7 @@ from app.ai.safety import (
 )
 from app.ai.tools import ToolContext, tools_for
 from app.core.config import settings
+from app.core.observability import LLM_ERRORS, LLM_LATENCY
 from app.integrations.custom_api import tool_name as custom_api_tool_name
 from app.models import Chatbot, Conversation, Integration, KnowledgeDocument, Message, Tenant, UnansweredQuestion
 from app.services.audit import record_audit_event
@@ -322,6 +324,7 @@ class ChatEngine:
         reply = ""
         tools_used: list[dict] = []
         provider_failed = False
+        llm_started = time.monotonic()
         try:
             for round_ in range(MAX_TOOL_ROUNDS + 1):
                 tool_calls = []
@@ -370,6 +373,7 @@ class ChatEngine:
                     specs = None
         except Exception as exc:
             provider_failed = True
+            LLM_ERRORS.labels(provider=provider_name, error_type=type(exc).__name__).inc()
             logger.exception(
                 "LLM provider failed for chatbot %s (%s): %s",
                 self.chatbot.id,
@@ -382,6 +386,7 @@ class ChatEngine:
 
         if not reply.strip():
             provider_failed = True
+            LLM_ERRORS.labels(provider=provider_name, error_type="EmptyReply").inc()
             logger.error(
                 "LLM provider %s returned an empty reply for chatbot %s (model %s)",
                 provider_name,
@@ -391,6 +396,7 @@ class ChatEngine:
             reply = EMPTY_REPLY_ERROR
             yield {"type": "delta", "text": reply}
 
+        LLM_LATENCY.labels(provider=provider_name, model=model).observe(time.monotonic() - llm_started)
         final_reply = sanitize_assistant_output(reply.strip(), self.chatbot.system_prompt)
         message = Message(
             conversation_id=self.conversation.id,
@@ -466,6 +472,7 @@ class ChatEngine:
         reply = ""
         tools_used: list[dict] = []
         provider_failed = False
+        llm_started = time.monotonic()
         try:
             for round_ in range(MAX_TOOL_ROUNDS + 1):
                 tool_calls = []
@@ -514,6 +521,7 @@ class ChatEngine:
                     specs = None
         except Exception as exc:
             provider_failed = True
+            LLM_ERRORS.labels(provider=provider_name, error_type=type(exc).__name__).inc()
             logger.exception(
                 "LLM provider failed for chatbot %s (%s): %s",
                 self.chatbot.id,
@@ -526,6 +534,7 @@ class ChatEngine:
 
         if not reply.strip():
             provider_failed = True
+            LLM_ERRORS.labels(provider=provider_name, error_type="EmptyReply").inc()
             logger.error(
                 "LLM provider %s returned an empty reply for chatbot %s (model %s)",
                 provider_name,
@@ -535,6 +544,7 @@ class ChatEngine:
             reply = EMPTY_REPLY_ERROR
             yield {"type": "delta", "text": reply}
 
+        LLM_LATENCY.labels(provider=provider_name, model=model).observe(time.monotonic() - llm_started)
         final_reply = sanitize_assistant_output(reply.strip(), self.chatbot.system_prompt)
         message = Message(
             conversation_id=self.conversation.id,
