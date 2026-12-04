@@ -2,8 +2,8 @@ import html
 import logging
 from pathlib import Path
 
-from fastapi import FastAPI
-from fastapi.responses import HTMLResponse
+from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.ai.providers import resolve_provider_name
@@ -11,6 +11,7 @@ from app.api import api_router
 from app.core.config import settings
 from app.core.cors import RouteAwareCORSMiddleware
 from app.core.widget_assets import widget_script_url
+from app.services.usage import PoliteLimitError
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("app")
@@ -18,6 +19,14 @@ logger = logging.getLogger("app")
 WIDGET_DIST = Path(__file__).resolve().parents[2] / "frontend" / "widget" / "dist"
 
 app = FastAPI(title=settings.app_name, version="1.0.0")
+
+
+@app.exception_handler(PoliteLimitError)
+async def polite_limit_handler(_request: Request, exc: PoliteLimitError):
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"detail": exc.detail, "code": exc.code},
+    )
 
 app.include_router(api_router)
 app.add_middleware(

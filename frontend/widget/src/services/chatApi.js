@@ -63,6 +63,7 @@ export function createChatApi({ apiUrl, botKey }) {
       const body = await res.json().catch(() => ({}))
       const error = new Error(body.detail || `Request failed (${res.status})`)
       error.status = res.status
+      error.code = body.code || ''
       throw error
     }
     return res
@@ -102,6 +103,16 @@ export function createChatApi({ apiUrl, botKey }) {
     async getHistory(conversationId, visitorId) {
       const qs = new URLSearchParams({ visitor_id: visitorId })
       return (await requestWidget(`/conversations/${conversationId}?${qs}`)).json()
+    },
+
+    async submitFeedback(messageId, visitorId, rating, comment = '') {
+      return (
+        await requestWidget(`/messages/${encodeURIComponent(messageId)}/feedback`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ visitor_id: visitorId, rating, comment }),
+        })
+      ).json()
     },
 
     /** POST a message and call onEvent for each Server-Sent Event ({type: start|delta|tool|done}). */

@@ -72,6 +72,12 @@ def record_usage(
     return log
 
 
+class PoliteLimitError(HTTPException):
+    def __init__(self, detail: str, *, code: str = "quota_exceeded"):
+        super().__init__(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=detail)
+        self.code = code
+
+
 def check_tenant_quota(db: Session, tenant_id: str, chatbot_id: str | None = None) -> None:
     """Verify tenant and chatbot have not exceeded their daily/monthly usage quotas."""
     tenant = db.get(Tenant, tenant_id)
@@ -91,9 +97,9 @@ def check_tenant_quota(db: Session, tenant_id: str, chatbot_id: str | None = Non
     ) or 0
 
     if daily_count >= tenant.daily_message_quota:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="This chat has reached its daily message limit. Please try again later.",
+        raise PoliteLimitError(
+            "This chat has reached its daily message limit. Please try again later.",
+            code="quota_exceeded",
         )
 
     if chatbot_id:
@@ -104,9 +110,9 @@ def check_tenant_quota(db: Session, tenant_id: str, chatbot_id: str | None = Non
             )
         ) or 0
         if bot_daily_count >= settings.chatbot_daily_message_quota:
-            raise HTTPException(
-                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail="This chat has reached its daily message limit. Please try again later.",
+            raise PoliteLimitError(
+                "This chat has reached its daily message limit. Please try again later.",
+                code="quota_exceeded",
             )
 
     # 2. Monthly token usage
@@ -118,7 +124,7 @@ def check_tenant_quota(db: Session, tenant_id: str, chatbot_id: str | None = Non
     ) or 0
 
     if monthly_tokens >= tenant.monthly_token_quota:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="This chat has reached its monthly usage limit. Please try again later.",
+        raise PoliteLimitError(
+            "This chat has reached its monthly usage limit. Please try again later.",
+            code="quota_exceeded",
         )

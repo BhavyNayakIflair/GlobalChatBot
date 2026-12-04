@@ -3,6 +3,7 @@
 import json
 import ipaddress
 import logging
+from datetime import datetime, timezone
 from urllib.parse import urlparse
 
 import httpx
@@ -20,10 +21,10 @@ from app.core.widget_token import generate_widget_token, verify_widget_token
 
 from app.core.database import SessionLocal
 from app.core.rate_limit import limiter
-from app.models import Chatbot, Conversation, Message
-from app.schemas import ChatRequest, ChatResponse, MessageOut, WidgetConfig
+from app.models import Chatbot, Conversation, Message, UnansweredQuestion
+from app.schemas import ChatRequest, ChatResponse, MessageFeedbackRequest, MessageOut, WidgetConfig
 from app.services.notifications import notify_conversation_started
-from app.services.usage import check_tenant_quota
+from app.services.usage import PoliteLimitError, check_tenant_quota
 
 router = APIRouter(prefix="/public", tags=["public widget"])
 logger = logging.getLogger(__name__)
@@ -141,7 +142,7 @@ def load_public_chatbot(db: Session, public_key: str, request: Request) -> Chatb
 def _check_message(body: ChatRequest, request: Request, chatbot: Chatbot) -> str:
     client = _client_ip(request)
     if not limiter.allow(f"{chatbot.public_key}:{client}"):
-        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many messages, please slow down")
+        raise PoliteLimitError("Too many messages, please slow down.", code="rate_limited")
     text = body.message.strip()
     if not text or len(text) > settings.max_message_length:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Message is empty or too long")
@@ -194,13 +195,78 @@ def conversation_history(public_key: str, conversation_id: str, visitor_id: str,
     if not conversation or conversation.chatbot_id != chatbot.id or conversation.visitor_id != visitor_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Conversation not found")
     return [
-        MessageOut(id=m.id, role=m.role, content=m.content, meta={}, created_at=m.created_at)
+        MessageOut(
+            id=m.id,
+            role=m.role,
+            content=m.content,
+            meta={},
+            feedback_rating=m.feedback_rating,
+            feedback_comment=m.feedback_comment or "",
+            created_at=m.created_at,
+        )
         for m in db.scalars(
             select(Message)
             .where(Message.conversation_id == conversation.id, Message.role.in_(["user", "assistant"]))
             .order_by(Message.created_at)
         )
     ]
+
+
+@router.post("/chatbots/{public_key}/messages/{message_id}/feedback")
+def submit_message_feedback(
+    public_key: str,
+    message_id: str,
+    body: MessageFeedbackRequest,
+    request: Request,
+    db: DB,
+):
+    """Allow widget visitors to submit thumbs up/down feedback on assistant replies."""
+    chatbot = load_public_chatbot(db, public_key, request)
+    _require_widget_token(request, chatbot)
+
+    msg = db.get(Message, message_id)
+    if not msg or msg.role != "assistant":
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Message not found")
+    conv = db.get(Conversation, msg.conversation_id)
+    if not conv or conv.chatbot_id != chatbot.id or conv.visitor_id != body.visitor_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Message not found")
+
+    msg.feedback_rating = body.rating
+    msg.feedback_comment = body.comment.strip()
+    msg.feedback_at = datetime.now(timezone.utc)
+
+    if body.rating == "down" and chatbot.tenant_id:
+        prev_user = db.scalar(
+            select(Message)
+            .where(
+                Message.conversation_id == conv.id,
+                Message.role == "user",
+                Message.created_at <= msg.created_at,
+            )
+            .order_by(Message.created_at.desc())
+            .limit(1)
+        )
+        question_text = (prev_user.content if prev_user else msg.content)[:1000]
+        existing = db.scalar(
+            select(UnansweredQuestion).where(
+                UnansweredQuestion.message_id == msg.id,
+                UnansweredQuestion.reason == "thumbs_down",
+            )
+        )
+        if not existing and question_text:
+            db.add(
+                UnansweredQuestion(
+                    tenant_id=chatbot.tenant_id,
+                    chatbot_id=chatbot.id,
+                    conversation_id=conv.id,
+                    message_id=msg.id,
+                    question=question_text,
+                    reason="thumbs_down",
+                )
+            )
+
+    db.commit()
+    return {"ok": True, "rating": msg.feedback_rating}
 
 
 @router.post("/chatbots/{public_key}/chat", response_model=ChatResponse)

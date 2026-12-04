@@ -82,7 +82,7 @@ function AnimatedReply({ text, animation }) {
   )
 }
 
-export default function MessageList({ messages, welcome, activity, textAnimation = 'stream', suggestions, onSuggestion }) {
+export default function MessageList({ messages, welcome, activity, textAnimation = 'stream', suggestions, onSuggestion, onFeedback }) {
   const endRef = useRef(null)
   useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }) }, [messages, activity])
 
@@ -111,15 +111,41 @@ export default function MessageList({ messages, welcome, activity, textAnimation
               ? <AnimatedReply key={`${message.id}-${replyAnimation}`} text={message.content} animation={replyAnimation} />
               : <RichText text={message.content} />}
             {message.role === 'assistant' && message.content && !message.pending && (
-              <button
-                type="button"
-                className="gcb-msg-copy"
-                onClick={() => navigator.clipboard?.writeText(message.content)}
-                aria-label="Copy message"
-                title="Copy"
-              >
-                ⧉
-              </button>
+              <div className="gcb-msg-actions">
+                <button
+                  type="button"
+                  className="gcb-msg-copy"
+                  onClick={() => navigator.clipboard?.writeText(message.content)}
+                  aria-label="Copy message"
+                  title="Copy"
+                >
+                  ⧉
+                </button>
+                {onFeedback && !String(message.id).startsWith('local-') && !message.error && (
+                  <>
+                    <button
+                      type="button"
+                      className={`gcb-msg-fb ${message.feedback_rating === 'up' ? 'active' : ''}`}
+                      onClick={() => onFeedback(message.id, 'up')}
+                      aria-label="Helpful"
+                      aria-pressed={message.feedback_rating === 'up'}
+                      title="Helpful"
+                    >
+                      👍
+                    </button>
+                    <button
+                      type="button"
+                      className={`gcb-msg-fb ${message.feedback_rating === 'down' ? 'active' : ''}`}
+                      onClick={() => onFeedback(message.id, 'down')}
+                      aria-label="Not helpful"
+                      aria-pressed={message.feedback_rating === 'down'}
+                      title="Not helpful"
+                    >
+                      👎
+                    </button>
+                  </>
+                )}
+              </div>
             )}
           </div>
         )

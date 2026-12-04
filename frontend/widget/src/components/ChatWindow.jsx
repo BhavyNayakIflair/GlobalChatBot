@@ -5,7 +5,7 @@ import MessageList from './MessageList'
 export default function ChatWindow({ chat, onClose }) {
   const windowRef=useRef(null)
   useEffect(()=>{const el=windowRef.current;const first=el?.querySelector('button,textarea');first?.focus();const onKey=e=>{if(e.key==='Escape')onClose()};window.addEventListener('keydown',onKey);return()=>window.removeEventListener('keydown',onKey)},[onClose])
-  const { config, error, messages, isSending, activity, sendMessage, resetConversation } = chat
+  const { config, error, messages, isSending, activity, sendMessage, sendFeedback, resetConversation } = chat
   const avatar = config?.theme?.avatar_url
   const avatarEmoji = config?.theme?.avatar_emoji
 
@@ -47,6 +47,7 @@ export default function ChatWindow({ chat, onClose }) {
           textAnimation={config?.theme?.text_animation || 'stream'}
           suggestions={config?.suggested_questions}
           onSuggestion={sendMessage}
+          onFeedback={sendFeedback}
         />
       )}
 

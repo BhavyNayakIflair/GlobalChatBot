@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
@@ -185,7 +185,30 @@ class MessageOut(ORMModel):
     role: str
     content: str
     meta: dict[str, Any]
+    feedback_rating: str | None = None
+    feedback_comment: str = ""
     created_at: datetime
+
+
+class MessageFeedbackRequest(BaseModel):
+    visitor_id: str = Field(min_length=1, max_length=64)
+    rating: Literal["up", "down"]
+    comment: str = Field(default="", max_length=1000)
+
+
+class UnansweredQuestionOut(ORMModel):
+    id: str
+    chatbot_id: str
+    conversation_id: str | None = None
+    message_id: str | None = None
+    question: str
+    reason: str
+    resolved: bool
+    created_at: datetime
+
+
+class UnansweredResolveRequest(BaseModel):
+    resolved: bool = True
 
 
 class ConversationOut(ORMModel):

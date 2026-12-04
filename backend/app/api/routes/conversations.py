@@ -6,9 +6,17 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select
 
-from app.api.deps import DB, require_role
-from app.models import Chatbot, Conversation, IntegrationCall, Lead, Message, User
-from app.schemas import ConversationDetail, ConversationOut, IntegrationCallOut, LeadOut
+from app.api.deps import DB, OwnedChatbot, require_role
+from app.models import Chatbot, Conversation, IntegrationCall, Lead, Message, UnansweredQuestion, User
+from app.schemas import (
+    ConversationDetail,
+    ConversationOut,
+    IntegrationCallOut,
+    LeadOut,
+    MessageOut,
+    UnansweredQuestionOut,
+    UnansweredResolveRequest,
+)
 
 router = APIRouter(tags=["conversations"])
 
@@ -230,3 +238,55 @@ def dashboard_analytics(
         "total_conversations": sum(row["conversations"] for row in daily),
         "total_leads": sum(row["leads"] for row in daily),
     }
+
+
+@router.get("/chatbots/{chatbot_id}/feedback", response_model=list[MessageOut])
+def list_chatbot_feedback(
+    chatbot: OwnedChatbot,
+    db: DB,
+    user: User = Depends(require_role("owner", "admin", "member")),
+    rating: str | None = None,
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+):
+    stmt = (
+        select(Message)
+        .join(Conversation, Conversation.id == Message.conversation_id)
+        .where(Conversation.chatbot_id == chatbot.id, Message.feedback_rating.is_not(None))
+    )
+    if rating in ("up", "down"):
+        stmt = stmt.where(Message.feedback_rating == rating)
+    stmt = stmt.order_by(Message.feedback_at.desc()).limit(limit).offset(offset)
+    return list(db.scalars(stmt).all())
+
+
+@router.get("/chatbots/{chatbot_id}/unanswered", response_model=list[UnansweredQuestionOut])
+def list_unanswered_questions(
+    chatbot: OwnedChatbot,
+    db: DB,
+    user: User = Depends(require_role("owner", "admin", "member")),
+    resolved: bool | None = None,
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+):
+    stmt = select(UnansweredQuestion).where(UnansweredQuestion.chatbot_id == chatbot.id)
+    if resolved is not None:
+        stmt = stmt.where(UnansweredQuestion.resolved.is_(resolved))
+    stmt = stmt.order_by(UnansweredQuestion.created_at.desc()).limit(limit).offset(offset)
+    return list(db.scalars(stmt).all())
+
+
+@router.patch("/unanswered/{question_id}", response_model=UnansweredQuestionOut)
+def resolve_unanswered_question(
+    question_id: str,
+    body: UnansweredResolveRequest,
+    db: DB,
+    user: User = Depends(require_role("owner", "admin")),
+):
+    item = db.get(UnansweredQuestion, question_id)
+    if not item or item.tenant_id != user.tenant_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Question not found")
+    item.resolved = body.resolved
+    db.commit()
+    db.refresh(item)
+    return item

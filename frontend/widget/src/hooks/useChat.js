@@ -5,6 +5,32 @@ import { getVisitorId, store } from '../utils/config'
 let nextId = 0
 const localId = () => `local-${++nextId}`
 
+const FRIENDLY_LIMIT_MESSAGES = {
+  en: {
+    quota_exceeded: "We've reached our chat capacity for now. Please try again later or leave your contact details.",
+    rate_limited: "You're sending messages a bit too quickly. Please wait a moment and try again.",
+  },
+  es: {
+    quota_exceeded: 'Hemos alcanzado el límite de mensajes por ahora. Inténtalo de nuevo más tarde.',
+    rate_limited: 'Estás enviando mensajes demasiado rápido. Espera un momento e inténtalo de nuevo.',
+  },
+  fr: {
+    quota_exceeded: 'Nous avons atteint la limite de messages pour le moment. Veuillez réessayer plus tard.',
+    rate_limited: 'Vous envoyez des messages trop rapidement. Veuillez patienter un instant.',
+  },
+  de: {
+    quota_exceeded: 'Das Nachrichtenlimit ist derzeit erreicht. Bitte versuchen Sie es später erneut.',
+    rate_limited: 'Sie senden Nachrichten zu schnell. Bitte warten Sie einen Moment.',
+  },
+}
+
+function politeLimitMessage(error) {
+  const lang = (navigator.language || 'en').slice(0, 2).toLowerCase()
+  const dict = FRIENDLY_LIMIT_MESSAGES[lang] || FRIENDLY_LIMIT_MESSAGES.en
+  const code = error.code || 'rate_limited'
+  return dict[code] || error.message || FRIENDLY_LIMIT_MESSAGES.en.rate_limited
+}
+
 export function useChat({ apiUrl, botKey }) {
   const api = useMemo(() => createChatApi({ apiUrl, botKey }), [apiUrl, botKey])
   const conversationKey = `gcb_conversation_${botKey}`
@@ -14,7 +40,7 @@ export function useChat({ apiUrl, botKey }) {
   const [error, setError] = useState(null)
   const [messages, setMessages] = useState([])
   const [isSending, setIsSending] = useState(false)
-  const [activity, setActivity] = useState(null) // e.g. "Saving your details…"
+  const [activity, setActivity] = useState(null)
   const conversationId = useRef(store.get(conversationKey))
   const abortRef = useRef(null)
 
@@ -27,7 +53,16 @@ export function useChat({ apiUrl, botKey }) {
     if (conversationId.current) {
       api
         .getHistory(conversationId.current, visitorId)
-        .then((rows) => setMessages(rows.map((m) => ({ id: m.id, role: m.role, content: m.content }))))
+        .then((rows) =>
+          setMessages(
+            rows.map((m) => ({
+              id: m.id,
+              role: m.role,
+              content: m.content,
+              feedback_rating: m.feedback_rating || null,
+            })),
+          ),
+        )
         .catch(() => {
           conversationId.current = null
           store.remove(conversationKey)
@@ -74,10 +109,9 @@ export function useChat({ apiUrl, botKey }) {
           abortRef.current.signal,
         )
       } catch (e) {
-        const content = e.status === 429
-          ? e.message || "You're sending messages too quickly. Please wait a moment."
-          : e.message || 'Sorry, something went wrong. Please try again.'
-        update((m) => ({ ...m, content, pending: false, error: true }))
+        const isLimit = e.status === 429
+        const content = isLimit ? politeLimitMessage(e) : e.message || 'Sorry, something went wrong. Please try again.'
+        update((m) => ({ ...m, content, pending: false, error: !isLimit }))
       } finally {
         update((m) => ({ ...m, pending: false }))
         setIsSending(false)
@@ -87,6 +121,21 @@ export function useChat({ apiUrl, botKey }) {
     [api, conversationKey, isSending, visitorId],
   )
 
+  const sendFeedback = useCallback(
+    async (messageId, rating) => {
+      if (!messageId || String(messageId).startsWith('local-')) return
+      setMessages((prev) =>
+        prev.map((m) => (m.id === messageId ? { ...m, feedback_rating: rating } : m)),
+      )
+      try {
+        await api.submitFeedback(messageId, visitorId, rating)
+      } catch {
+        // fail quietly in widget UI
+      }
+    },
+    [api, visitorId],
+  )
+
   const resetConversation = useCallback(() => {
     abortRef.current?.abort()
     conversationId.current = null
@@ -94,7 +143,7 @@ export function useChat({ apiUrl, botKey }) {
     setMessages([])
   }, [conversationKey])
 
-  return { config, error, messages, isSending, activity, sendMessage, resetConversation }
+  return { config, error, messages, isSending, activity, sendMessage, sendFeedback, resetConversation }
 }
 
 const TOOL_LABELS = {
