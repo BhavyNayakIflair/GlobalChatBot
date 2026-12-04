@@ -135,11 +135,12 @@ def test_jobs_api_retry_dead_letter_backoff_and_worker_health(client, monkeypatc
 
     # Enqueue job that will fail into failed -> dead_letter -> manual retry -> completed
     with SessionLocal() as db:
+        tenant_id = db.get(Chatbot, bot_id).tenant_id
         job = enqueue_job(
             db,
             job_type="reindex_embeddings",
             payload={"chatbot_id": bot_id},
-            tenant_id=bot["tenant_id"],
+            tenant_id=tenant_id,
             chatbot_id=bot_id,
             max_retries=2,
             execute_inline=False,
@@ -189,6 +190,7 @@ def test_worker_integration_handlers_and_idle_sweep(client, monkeypatch):
     bot_id = bot["id"]
 
     with SessionLocal() as db:
+        tenant_id = db.get(Chatbot, bot_id).tenant_id
         crm_int = Integration(
             chatbot_id=bot_id,
             type="crm_webhook",
@@ -204,20 +206,19 @@ def test_worker_integration_handlers_and_idle_sweep(client, monkeypatch):
         db.add_all([crm_int, email_int])
         db.flush()
         call = IntegrationCall(
-            tenant_id=bot["tenant_id"],
             chatbot_id=bot_id,
             integration_id=crm_int.id,
-            event="lead.created",
+            integration_type="crm_webhook",
+            api_name="lead.created",
             status="queued",
             request_meta={},
             response_meta={},
         )
         conv = Conversation(
-            tenant_id=bot["tenant_id"],
             chatbot_id=bot_id,
             visitor_id="vis-idle",
             status="open",
-            updated_at=datetime.now(timezone.utc) - timedelta(hours=2),
+            updated_at=datetime.now(timezone.utc) - timedelta(hours=24),
         )
         db.add_all([call, conv])
         db.commit()
@@ -225,13 +226,13 @@ def test_worker_integration_handlers_and_idle_sweep(client, monkeypatch):
         crm_job = Job(
             job_type="crm_webhook",
             payload={"integration_id": crm_int.id, "integration_call_id": call.id, "payload": {"event": "lead.created"}},
-            tenant_id=bot["tenant_id"],
+            tenant_id=tenant_id,
             chatbot_id=bot_id,
         )
         email_job = Job(
             job_type="email_notification",
             payload={"integration_id": email_int.id, "subject": "Hi", "body": "Body"},
-            tenant_id=bot["tenant_id"],
+            tenant_id=tenant_id,
             chatbot_id=bot_id,
         )
         db.add_all([crm_job, email_job])
