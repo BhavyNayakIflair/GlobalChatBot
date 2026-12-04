@@ -5,13 +5,13 @@ const AuthContext = createContext(null)
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
-  const [loading, setLoading] = useState(() => !!tokenStore.get())
+  const [loading, setLoading] = useState(true)
 
   const loadUser = useCallback(async () => {
+    tokenStore.clear()
     try {
       setUser(await authApi.me())
     } catch {
-      tokenStore.clear()
       setUser(null)
     } finally {
       setLoading(false)
@@ -19,7 +19,7 @@ export function AuthProvider({ children }) {
   }, [])
 
   useEffect(() => {
-    if (tokenStore.get()) loadUser()
+    loadUser()
   }, [loadUser])
 
   const value = useMemo(
@@ -27,14 +27,26 @@ export function AuthProvider({ children }) {
       user,
       loading,
       async login(credentials) {
-        tokenStore.set((await authApi.login(credentials)).access_token)
+        await authApi.login(credentials)
         await loadUser()
       },
       async register(body) {
-        tokenStore.set((await authApi.register(body)).access_token)
+        const res = await authApi.register(body)
+        if (!res.requires_verification) {
+          await loadUser()
+        }
+        return res
+      },
+      async acceptInvite(body) {
+        await authApi.acceptInvite(body)
         await loadUser()
       },
-      logout() {
+      async logout() {
+        try {
+          await authApi.logout()
+        } catch {
+          // ignore network errors on logout
+        }
         tokenStore.clear()
         setUser(null)
       },

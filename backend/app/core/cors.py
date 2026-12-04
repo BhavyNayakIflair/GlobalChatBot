@@ -54,10 +54,15 @@ class RouteAwareCORSMiddleware:
             response_headers = {
                 "Access-Control-Allow-Origin": allow_origin,
                 "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
-                "Access-Control-Allow-Headers": headers.get("access-control-request-headers", "Authorization, Content-Type"),
+                "Access-Control-Allow-Headers": headers.get(
+                    "access-control-request-headers",
+                    "Authorization, Content-Type, X-CSRF-Token, X-Widget-Token",
+                ),
                 "Access-Control-Max-Age": "600",
                 "Vary": "Origin",
             }
+            if not widget:
+                response_headers["Access-Control-Allow-Credentials"] = "true"
             await Response(status_code=200, headers=response_headers)(scope, receive, send)
             return
 
@@ -68,6 +73,8 @@ class RouteAwareCORSMiddleware:
                     response_headers["Cache-Control"] = "no-cache, must-revalidate"
                 if allowed and origin:
                     response_headers["Access-Control-Allow-Origin"] = "*" if widget else origin
+                    if not widget:
+                        response_headers["Access-Control-Allow-Credentials"] = "true"
                     response_headers.add_vary_header("Origin")
             await send(message)
 

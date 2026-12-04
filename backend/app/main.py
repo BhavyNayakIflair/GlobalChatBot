@@ -36,6 +36,13 @@ logger.info("LLM provider: %s (model %s)", resolve_provider_name(None), settings
 # Validate production settings (will raise if insecure defaults are used)
 settings.validate_production_settings()
 
+# Optionally seed the first owner when BOOTSTRAP_OWNER_EMAIL + BOOTSTRAP_OWNER_PASSWORD are set
+try:
+    from scripts.bootstrap_owner import ensure_bootstrap_owner
+    ensure_bootstrap_owner()
+except Exception:
+    pass
+
 
 
 @app.get("/")

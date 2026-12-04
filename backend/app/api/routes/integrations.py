@@ -1,10 +1,10 @@
 import time
 import uuid
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 
-from app.api.deps import DB, CurrentUser, OwnedChatbot
+from app.api.deps import DB, OwnedChatbot, require_role
 from app.core.safe_http import UnsafeURLError, validate_outbound_url
 from app.integrations import (
     INTEGRATION_TYPES,
@@ -17,8 +17,9 @@ from app.integrations.crm import deliver_webhook
 from app.integrations.custom_api import call_api_detailed
 from app.integrations.delivery import DeliveryResult, build_webhook_envelope
 from app.integrations.email import send_email_detailed
-from app.models import Integration, IntegrationCall
+from app.models import Integration, IntegrationCall, User
 from app.schemas import IntegrationCreate, IntegrationOut, IntegrationTestResponse, IntegrationUpdate
+from app.services.audit import record_audit_event
 
 router = APIRouter(tags=["integrations"])
 
@@ -46,12 +47,16 @@ def _get(db, chatbot, integration_id) -> Integration:
 
 
 @router.get("/integrations/types")
-def integration_types(user: CurrentUser):
+def integration_types(user: User = Depends(require_role("owner", "admin", "member"))):
     return INTEGRATION_TYPES
 
 
 @router.get("/chatbots/{chatbot_id}/integrations", response_model=list[IntegrationOut])
-def list_integrations(chatbot: OwnedChatbot, db: DB):
+def list_integrations(
+    chatbot: OwnedChatbot,
+    db: DB,
+    user: User = Depends(require_role("owner", "admin", "member")),
+):
     rows = db.scalars(
         select(Integration).where(Integration.chatbot_id == chatbot.id).order_by(Integration.created_at)
     ).all()
@@ -59,7 +64,13 @@ def list_integrations(chatbot: OwnedChatbot, db: DB):
 
 
 @router.post("/chatbots/{chatbot_id}/integrations", response_model=IntegrationOut, status_code=201)
-def create_integration(body: IntegrationCreate, chatbot: OwnedChatbot, db: DB):
+def create_integration(
+    body: IntegrationCreate,
+    chatbot: OwnedChatbot,
+    request: Request,
+    db: DB,
+    user: User = Depends(require_role("owner", "admin")),
+):
     _validate(body.type, body.config)
     encrypted = encrypt_integration_config(body.type, body.config)
     integration = Integration(
@@ -70,13 +81,31 @@ def create_integration(body: IntegrationCreate, chatbot: OwnedChatbot, db: DB):
         is_enabled=body.is_enabled,
     )
     db.add(integration)
+    db.flush()
+    record_audit_event(
+        db,
+        tenant_id=user.tenant_id,
+        actor=user,
+        action="integration.created",
+        target_type="integration",
+        target_id=integration.id,
+        request=request,
+        meta={"type": body.type, "chatbot_id": chatbot.id},
+    )
     db.commit()
     db.refresh(integration)
     return _out(integration)
 
 
 @router.patch("/chatbots/{chatbot_id}/integrations/{integration_id}", response_model=IntegrationOut)
-def update_integration(integration_id: str, body: IntegrationUpdate, chatbot: OwnedChatbot, db: DB):
+def update_integration(
+    integration_id: str,
+    body: IntegrationUpdate,
+    chatbot: OwnedChatbot,
+    request: Request,
+    db: DB,
+    user: User = Depends(require_role("owner", "admin")),
+):
     integration = _get(db, chatbot, integration_id)
     if body.config is not None:
         merged = merge_config(integration.type, integration.config or {}, body.config)
@@ -86,14 +115,41 @@ def update_integration(integration_id: str, body: IntegrationUpdate, chatbot: Ow
         integration.name = body.name
     if body.is_enabled is not None:
         integration.is_enabled = body.is_enabled
+    record_audit_event(
+        db,
+        tenant_id=user.tenant_id,
+        actor=user,
+        action="integration.updated",
+        target_type="integration",
+        target_id=integration.id,
+        request=request,
+        meta={"type": integration.type, "is_enabled": integration.is_enabled},
+    )
     db.commit()
     db.refresh(integration)
     return _out(integration)
 
 
 @router.delete("/chatbots/{chatbot_id}/integrations/{integration_id}", status_code=204)
-def delete_integration(integration_id: str, chatbot: OwnedChatbot, db: DB):
-    db.delete(_get(db, chatbot, integration_id))
+def delete_integration(
+    integration_id: str,
+    chatbot: OwnedChatbot,
+    request: Request,
+    db: DB,
+    user: User = Depends(require_role("owner", "admin")),
+):
+    integration = _get(db, chatbot, integration_id)
+    record_audit_event(
+        db,
+        tenant_id=user.tenant_id,
+        actor=user,
+        action="integration.deleted",
+        target_type="integration",
+        target_id=integration.id,
+        request=request,
+        meta={"type": integration.type},
+    )
+    db.delete(integration)
     db.commit()
 
 
@@ -101,7 +157,12 @@ def delete_integration(integration_id: str, chatbot: OwnedChatbot, db: DB):
     "/chatbots/{chatbot_id}/integrations/{integration_id}/test",
     response_model=IntegrationTestResponse,
 )
-def test_integration(integration_id: str, chatbot: OwnedChatbot, db: DB):
+def test_integration(
+    integration_id: str,
+    chatbot: OwnedChatbot,
+    db: DB,
+    user: User = Depends(require_role("owner", "admin")),
+):
     """Send a clearly marked sample payload or test email for this integration and record the result."""
     integration = _get(db, chatbot, integration_id)
     config = decrypt_integration_config(integration.type, integration.config or {})

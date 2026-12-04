@@ -3,28 +3,67 @@ import axios from 'axios'
 export const API_URL = (
   import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:8000' : '')
 ).replace(/\/$/, '')
-const TOKEN_KEY = 'gcb_admin_token'
+const LEGACY_TOKEN_KEY = 'gcb_admin_token'
 
 export const tokenStore = {
-  get: () => localStorage.getItem(TOKEN_KEY),
-  set: (token) => localStorage.setItem(TOKEN_KEY, token),
-  clear: () => localStorage.removeItem(TOKEN_KEY),
+  get: () => null,
+  set: () => localStorage.removeItem(LEGACY_TOKEN_KEY),
+  clear: () => localStorage.removeItem(LEGACY_TOKEN_KEY),
 }
 
-const api = axios.create({ baseURL: `${API_URL}/api` })
+function getCookie(name) {
+  const prefix = `${name}=`
+  const parts = document.cookie ? document.cookie.split('; ') : []
+  for (const part of parts) {
+    if (part.startsWith(prefix)) return decodeURIComponent(part.slice(prefix.length))
+  }
+  return ''
+}
+
+const api = axios.create({
+  baseURL: `${API_URL}/api`,
+  withCredentials: true,
+})
 
 api.interceptors.request.use((config) => {
-  const token = tokenStore.get()
-  if (token) config.headers.Authorization = `Bearer ${token}`
+  const method = (config.method || 'get').toLowerCase()
+  if (['post', 'put', 'patch', 'delete'].includes(method)) {
+    const csrf = getCookie('gcb_csrf_token')
+    if (csrf) config.headers['X-CSRF-Token'] = csrf
+  }
   return config
 })
 
+let refreshPromise = null
+
 api.interceptors.response.use(
   (res) => res,
-  (error) => {
-    if (error.response?.status === 401 && tokenStore.get()) {
-      tokenStore.clear()
-      window.location.assign('/login')
+  async (error) => {
+    const original = error.config
+    const status = error.response?.status
+    const url = original?.url || ''
+    const isAuthEndpoint =
+      url.includes('/auth/login') ||
+      url.includes('/auth/refresh') ||
+      url.includes('/auth/register') ||
+      url.includes('/auth/accept-invite')
+
+    if (status === 401 && original && !original._retry && !isAuthEndpoint) {
+      original._retry = true
+      try {
+        if (!refreshPromise) {
+          refreshPromise = api.post('/auth/refresh').finally(() => {
+            refreshPromise = null
+          })
+        }
+        await refreshPromise
+        return api(original)
+      } catch {
+        tokenStore.clear()
+        if (!url.includes('/auth/me') && window.location.pathname !== '/login') {
+          window.location.assign('/login')
+        }
+      }
     }
     return Promise.reject(error)
   },
@@ -39,9 +78,29 @@ export function errorMessage(error) {
 const data = (promise) => promise.then((res) => res.data)
 
 export const authApi = {
+  config: () => data(api.get('/auth/config')),
   login: (body) => data(api.post('/auth/login', body)),
   register: (body) => data(api.post('/auth/register', body)),
+  refresh: () => data(api.post('/auth/refresh')),
+  logout: () => data(api.post('/auth/logout')),
   me: () => data(api.get('/auth/me')),
+  forgotPassword: (body) => data(api.post('/auth/forgot-password', body)),
+  resetPassword: (body) => data(api.post('/auth/reset-password', body)),
+  changePassword: (body) => data(api.post('/auth/change-password', body)),
+  verifyEmail: (body) => data(api.post('/auth/verify-email', body)),
+  acceptInvite: (body) => data(api.post('/auth/accept-invite', body)),
+}
+
+export const teamApi = {
+  users: (params) => data(api.get('/team/users', { params })),
+  updateUser: (id, body) => data(api.patch(`/team/users/${id}`, body)),
+  invites: () => data(api.get('/team/invites')),
+  createInvite: (body) => data(api.post('/team/invites', body)),
+  revokeInvite: (id) => data(api.delete(`/team/invites/${id}`)),
+}
+
+export const auditApi = {
+  list: (params) => data(api.get('/audit-logs', { params })),
 }
 
 export const chatbotApi = {

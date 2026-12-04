@@ -1,6 +1,7 @@
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { AuthProvider } from './context/AuthContext'
 import DashboardLayout from './layouts/DashboardLayout'
+import { AcceptInvite, ForgotPassword, ResetPassword, VerifyEmail } from './pages/auth/AuthFlows'
 import Login from './pages/auth/Login'
 import ChatbotCreate from './pages/chatbots/ChatbotCreate'
 import ChatbotList from './pages/chatbots/ChatbotList'
@@ -18,6 +19,10 @@ export default function App() {
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Login mode="register" />} />
+          <Route path="/forgot-password" element={<ForgotPassword />} />
+          <Route path="/reset-password" element={<ResetPassword />} />
+          <Route path="/accept-invite" element={<AcceptInvite />} />
+          <Route path="/verify-email" element={<VerifyEmail />} />
           <Route element={<DashboardLayout />}>
             <Route index element={<Dashboard />} />
             <Route path="chatbots" element={<ChatbotList />} />

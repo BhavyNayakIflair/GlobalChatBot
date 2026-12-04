@@ -113,3 +113,95 @@ if getattr(settings, "redis_url", None):
     limiter = RedisRateLimiter(settings.rate_limit_per_minute)
 else:
     limiter = InMemoryRateLimiter(settings.rate_limit_per_minute)
+
+
+class LoginThrottle:
+    """Login rate limit + temporary lockout backed by Redis with in-memory fallback."""
+
+    def __init__(self):
+        self._lock = Lock()
+        self._failures: dict[str, list[float]] = defaultdict(list)
+        self._locked_until: dict[str, float] = {}
+
+    def _keys(self, email: str, ip: str) -> list[str]:
+        keys = []
+        if email:
+            keys.append(f"email:{email.lower().strip()}")
+        if ip:
+            keys.append(f"ip:{ip.strip()}")
+        return keys
+
+    def is_locked(self, email: str, ip: str) -> bool:
+        now = time.time()
+        for k in self._keys(email, ip):
+            try:
+                if get_redis().exists(f"auth:lock:{k}"):
+                    return True
+            except redis.RedisError:
+                pass
+            with self._lock:
+                until = self._locked_until.get(k, 0.0)
+                if until > now:
+                    return True
+                elif k in self._locked_until:
+                    del self._locked_until[k]
+        return False
+
+    def record_failure(self, email: str, ip: str) -> bool:
+        """Record a failed login attempt. Returns True if this attempt triggered a lockout."""
+        limit = settings.login_attempts_limit
+        window = settings.login_attempt_window
+        lockout = settings.login_lockout_seconds
+        now = time.time()
+        locked_now = False
+
+        for k in self._keys(email, ip):
+            used_redis = False
+            try:
+                r = get_redis()
+                att_key = f"auth:attempts:{k}"
+                count = r.incr(att_key)
+                if count == 1:
+                    r.expire(att_key, window)
+                if int(count) >= limit:
+                    r.set(f"auth:lock:{k}", "1", ex=lockout)
+                    locked_now = True
+                used_redis = True
+            except redis.RedisError:
+                pass
+
+            if not used_redis:
+                with self._lock:
+                    hits = [t for t in self._failures[k] if now - t < window]
+                    hits.append(now)
+                    self._failures[k] = hits
+                    if len(hits) >= limit:
+                        self._locked_until[k] = now + lockout
+                        locked_now = True
+        return locked_now
+
+    def clear(self, email: str, ip: str) -> None:
+        for k in self._keys(email, ip):
+            try:
+                r = get_redis()
+                r.delete(f"auth:attempts:{k}", f"auth:lock:{k}")
+            except redis.RedisError:
+                pass
+            with self._lock:
+                self._failures.pop(k, None)
+                self._locked_until.pop(k, None)
+
+    def reset(self) -> None:
+        with self._lock:
+            self._failures.clear()
+            self._locked_until.clear()
+        try:
+            r = get_redis()
+            for prefix in ("auth:attempts:*", "auth:lock:*"):
+                for k in r.scan_iter(prefix):
+                    r.delete(k)
+        except redis.RedisError:
+            pass
+
+
+login_throttle = LoginThrottle()

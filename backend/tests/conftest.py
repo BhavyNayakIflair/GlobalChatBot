@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from app.api.routes.public import limiter  # noqa: E402
 from app.core.database import engine  # noqa: E402
+from app.core.rate_limit import login_throttle  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import Base  # noqa: E402
 
@@ -22,6 +23,7 @@ def fresh_db():
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
     limiter.reset()
+    login_throttle.reset()
     yield
 
 

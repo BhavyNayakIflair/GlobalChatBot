@@ -1,6 +1,374 @@
-import { Building2,ExternalLink,ShieldCheck,User } from 'lucide-react'
-import { useState } from 'react'
-import { PageHeader } from '../../components/ui/index.jsx'
+import { Building2, ExternalLink, ScrollText, ShieldCheck, Trash2, User, UserPlus, Users } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
+import { Alert, CopyButton, Field, PageHeader } from '../../components/ui/index.jsx'
 import { useAuth } from '../../context/AuthContext'
-import { API_URL } from '../../services/api'
-export default function Settings(){const {user}=useAuth();const [tab,setTab]=useState('Profile');return <><PageHeader title="Settings" subtitle="Workspace account and platform preferences."/><div style={{display:'grid',gridTemplateColumns:'220px minmax(0,1fr)',gap:14}}><div className="card" style={{padding:8,height:'fit-content'}}>{[['Profile',User],['Workspace',Building2],['Security',ShieldCheck]].map(([label,Icon])=><button key={label} className={`nav-link ${tab===label?'active':''}`} style={{width:'100%',border:0,background:'transparent',cursor:'pointer'}} onClick={()=>setTab(label)}><Icon size={16}/>{label}</button>)}</div><div className="card form narrow" style={{maxWidth:760}}>{tab==='Profile'&&<><h3>Profile</h3><dl className="details"><dt>Name</dt><dd>{user.full_name||'–'}</dd><dt>Email</dt><dd>{user.email}</dd></dl></>}{tab==='Workspace'&&<><h3>Workspace</h3><dl className="details"><dt>Company</dt><dd>{user.tenant_name}</dd><dt>Role</dt><dd>{user.role}</dd><dt>API</dt><dd><a href={`${API_URL}/docs`} target="_blank" rel="noreferrer">Open API documentation <ExternalLink size={13}/></a></dd></dl></>}{tab==='Security'&&<><h3>Security</h3><p className="muted">Your session is protected by the existing authentication flow. Password and workspace administration controls are handled by the backend.</p><div className="badge badge-green"><ShieldCheck size={13}/>Protected session</div></>}</div></div></>}
+import { API_URL, auditApi, authApi, errorMessage, teamApi } from '../../services/api'
+import { formatDate } from '../../utils/format'
+
+export default function Settings() {
+  const { user } = useAuth()
+  const [tab, setTab] = useState('Profile')
+  const canViewAudit = user?.role === 'owner' || user?.role === 'admin'
+
+  const tabs = [
+    ['Profile', User],
+    ['Workspace', Building2],
+    ['Team', Users],
+    ['Security', ShieldCheck],
+    ...(canViewAudit ? [['Audit log', ScrollText]] : []),
+  ]
+
+  return (
+    <>
+      <PageHeader title="Settings" subtitle="Workspace account, team roles, and security controls." />
+      <div style={{ display: 'grid', gridTemplateColumns: '220px minmax(0,1fr)', gap: 14 }}>
+        <div className="card" style={{ padding: 8, height: 'fit-content' }}>
+          {tabs.map(([label, Icon]) => (
+            <button
+              key={label}
+              type="button"
+              className={`nav-link ${tab === label ? 'active' : ''}`}
+              style={{ width: '100%', border: 0, background: 'transparent', cursor: 'pointer' }}
+              onClick={() => setTab(label)}
+            >
+              <Icon size={16} />
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="stack">
+          {tab === 'Profile' && (
+            <div className="card form narrow" style={{ maxWidth: 760 }}>
+              <h3>Profile</h3>
+              <dl className="details">
+                <dt>Name</dt>
+                <dd>{user.full_name || '–'}</dd>
+                <dt>Email</dt>
+                <dd>{user.email}</dd>
+              </dl>
+            </div>
+          )}
+          {tab === 'Workspace' && (
+            <div className="card form narrow" style={{ maxWidth: 760 }}>
+              <h3>Workspace</h3>
+              <dl className="details">
+                <dt>Company</dt>
+                <dd>{user.tenant_name}</dd>
+                <dt>Role</dt>
+                <dd>{user.role}</dd>
+                <dt>API</dt>
+                <dd>
+                  <a href={`${API_URL}/docs`} target="_blank" rel="noreferrer">
+                    Open API documentation <ExternalLink size={13} />
+                  </a>
+                </dd>
+              </dl>
+            </div>
+          )}
+          {tab === 'Team' && <TeamTab user={user} />}
+          {tab === 'Security' && <SecurityTab />}
+          {tab === 'Audit log' && canViewAudit && <AuditLogTab />}
+        </div>
+      </div>
+    </>
+  )
+}
+
+function TeamTab({ user }) {
+  const isOwner = user?.role === 'owner'
+  const [users, setUsers] = useState([])
+  const [invites, setInvites] = useState([])
+  const [email, setEmail] = useState('')
+  const [role, setRole] = useState('member')
+  const [createdLink, setCreatedLink] = useState('')
+  const [error, setError] = useState('')
+
+  const load = useCallback(() => {
+    teamApi.users().then(setUsers).catch(() => setUsers([]))
+    if (user?.role === 'owner' || user?.role === 'admin') {
+      teamApi.invites().then(setInvites).catch(() => setInvites([]))
+    }
+  }, [user?.role])
+
+  useEffect(() => {
+    load()
+  }, [load])
+
+  async function sendInvite(e) {
+    e.preventDefault()
+    setError('')
+    setCreatedLink('')
+    try {
+      const inv = await teamApi.createInvite({ email, role })
+      setEmail('')
+      if (inv.invite_url) setCreatedLink(inv.invite_url)
+      load()
+    } catch (err) {
+      setError(errorMessage(err))
+    }
+  }
+
+  async function updateUser(target, patch) {
+    setError('')
+    try {
+      await teamApi.updateUser(target.id, patch)
+      load()
+    } catch (err) {
+      setError(errorMessage(err))
+    }
+  }
+
+  async function revokeInvite(inv) {
+    await teamApi.revokeInvite(inv.id)
+    load()
+  }
+
+  return (
+    <div className="stack">
+      <div className="card">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+          <div>
+            <h3 style={{ margin: 0 }}>Team members</h3>
+            <p className="muted small" style={{ margin: '4px 0 0' }}>
+              Owners manage users and billing; admins manage bots and integrations; members are read-only.
+            </p>
+          </div>
+          <span className="badge">{users.length}</span>
+        </div>
+        <Alert>{error}</Alert>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Member</th>
+                <th>Role</th>
+                <th>Status</th>
+                {isOwner && <th />}
+              </tr>
+            </thead>
+            <tbody>
+              {users.map((u) => (
+                <tr key={u.id}>
+                  <td>
+                    <strong>{u.full_name || u.email}</strong>
+                    <div className="muted small">{u.email}</div>
+                  </td>
+                  <td>
+                    {isOwner && u.id !== user.id ? (
+                      <select
+                        value={u.role}
+                        onChange={(e) => updateUser(u, { role: e.target.value })}
+                        style={{ maxWidth: 130 }}
+                      >
+                        <option value="member">member</option>
+                        <option value="admin">admin</option>
+                        <option value="owner">owner</option>
+                      </select>
+                    ) : (
+                      <span className="badge">{u.role}</span>
+                    )}
+                  </td>
+                  <td>
+                    <span className={`badge ${u.is_active ? 'badge-green' : 'badge-amber'}`}>
+                      {u.is_active ? 'Active' : 'Inactive'}
+                    </span>
+                  </td>
+                  {isOwner && (
+                    <td style={{ textAlign: 'right' }}>
+                      {u.id !== user.id && (
+                        <button
+                          type="button"
+                          className="btn"
+                          onClick={() => updateUser(u, { is_active: !u.is_active })}
+                        >
+                          {u.is_active ? 'Deactivate' : 'Reactivate'}
+                        </button>
+                      )}
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {isOwner && (
+        <form className="card form" onSubmit={sendInvite}>
+          <h3 style={{ margin: 0 }}>Invite teammate</h3>
+          <div className="row">
+            <Field label="Email">
+              <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+            </Field>
+            <Field label="Role">
+              <select value={role} onChange={(e) => setRole(e.target.value)}>
+                <option value="member">member (read-only)</option>
+                <option value="admin">admin (manage bots &amp; integrations)</option>
+              </select>
+            </Field>
+          </div>
+          {createdLink && (
+            <div className="alert alert-info" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <span className="grow small">Invite link ready: {createdLink}</span>
+              <CopyButton text={createdLink} label="Copy link" />
+            </div>
+          )}
+          <div className="save-bar">
+            <button className="btn btn-primary">
+              <UserPlus size={15} /> Send invite
+            </button>
+          </div>
+        </form>
+      )}
+
+      {invites.length > 0 && (
+        <div className="card">
+          <strong>Invitations</strong>
+          <div className="list" style={{ marginTop: 8 }}>
+            {invites.map((inv) => (
+              <div key={inv.id} className="list-item">
+                <div className="grow">
+                  <strong>{inv.email}</strong>
+                  <div className="muted small">
+                    Role: {inv.role} · Expires {formatDate(inv.expires_at)}
+                    {inv.accepted_at ? ' · Accepted' : ''}
+                  </div>
+                </div>
+                {isOwner && !inv.accepted_at && (
+                  <button type="button" className="icon-button" onClick={() => revokeInvite(inv)} title="Revoke">
+                    <Trash2 size={15} />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function SecurityTab() {
+  const [currentPassword, setCurrentPassword] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [status, setStatus] = useState({})
+
+  async function submit(e) {
+    e.preventDefault()
+    setStatus({ busy: true })
+    try {
+      await authApi.changePassword({ current_password: currentPassword, new_password: newPassword })
+      setCurrentPassword('')
+      setNewPassword('')
+      setStatus({ ok: 'Password updated' })
+    } catch (err) {
+      setStatus({ error: errorMessage(err) })
+    }
+  }
+
+  return (
+    <div className="card form narrow" style={{ maxWidth: 760 }}>
+      <h3>Security</h3>
+      <p className="muted">
+        Your session uses HttpOnly cookies with short-lived rotating tokens and CSRF protection.
+      </p>
+      <div className="badge badge-green" style={{ width: 'fit-content' }}>
+        <ShieldCheck size={13} /> Protected session
+      </div>
+      <form className="form" style={{ marginTop: 12 }} onSubmit={submit}>
+        <h4 style={{ margin: 0 }}>Change password</h4>
+        <Alert>{status.error}</Alert>
+        <Field label="Current password">
+          <input
+            type="password"
+            required
+            value={currentPassword}
+            onChange={(e) => setCurrentPassword(e.target.value)}
+          />
+        </Field>
+        <Field label="New password" hint="At least 8 characters, including a letter and a number">
+          <input
+            type="password"
+            required
+            minLength={8}
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+          />
+        </Field>
+        <div className="save-bar">
+          <button className="btn btn-primary" disabled={status.busy}>
+            {status.busy ? 'Updating…' : 'Update password'}
+          </button>
+          {status.ok && <span className="ok">{status.ok}</span>}
+        </div>
+      </form>
+    </div>
+  )
+}
+
+function AuditLogTab() {
+  const [logs, setLogs] = useState([])
+  const [actionFilter, setActionFilter] = useState('')
+
+  useEffect(() => {
+    auditApi
+      .list({ action: actionFilter || undefined, limit: 100 })
+      .then(setLogs)
+      .catch(() => setLogs([]))
+  }, [actionFilter])
+
+  return (
+    <div className="card">
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, gap: 10 }}>
+        <div>
+          <h3 style={{ margin: 0 }}>Audit log</h3>
+          <p className="muted small" style={{ margin: '4px 0 0' }}>
+            Sensitive security and workspace events.
+          </p>
+        </div>
+        <input
+          placeholder="Filter by action (e.g. auth.login)"
+          value={actionFilter}
+          onChange={(e) => setActionFilter(e.target.value)}
+          style={{ maxWidth: 260 }}
+        />
+      </div>
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Action</th>
+              <th>Actor</th>
+              <th>Target</th>
+              <th>IP</th>
+            </tr>
+          </thead>
+          <tbody>
+            {logs.length === 0 ? (
+              <tr>
+                <td colSpan={5} className="muted small">
+                  No audit events recorded.
+                </td>
+              </tr>
+            ) : (
+              logs.map((row) => (
+                <tr key={row.id}>
+                  <td className="muted small">{formatDate(row.created_at)}</td>
+                  <td>
+                    <span className="badge">{row.action}</span>
+                  </td>
+                  <td className="small">{row.actor_email || 'system'}</td>
+                  <td className="muted small">
+                    {row.target_type} {row.target_id ? `(${row.target_id.slice(0, 8)})` : ''}
+                  </td>
+                  <td className="muted small mono">{row.ip_address || '–'}</td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}

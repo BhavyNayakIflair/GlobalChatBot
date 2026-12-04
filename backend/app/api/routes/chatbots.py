@@ -1,15 +1,16 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy import select
 
 from app.ai.providers import PROVIDER_METADATA, PROVIDERS, provider_has_key, resolve_provider_name
 from app.ai.tools import builtin_tools
-from app.api.deps import DB, CurrentUser, OwnedChatbot
+from app.api.deps import DB, OwnedChatbot, require_role
 from app.core.config import settings
 from app.core.security import generate_public_key
 from app.core.widget_assets import widget_script_url
-from app.models import Chatbot
+from app.models import Chatbot, User
 from app.models.chatbot import DEFAULT_THEME
 from app.schemas import ChatbotCreate, ChatbotOut, ChatbotUpdate
+from app.services.audit import record_audit_event
 
 router = APIRouter(prefix="/chatbots", tags=["chatbots"])
 
@@ -24,14 +25,18 @@ def _normalise_domains(domains: list[str]) -> list[str]:
 
 
 @router.get("", response_model=list[ChatbotOut])
-def list_chatbots(db: DB, user: CurrentUser):
+def list_chatbots(db: DB, user: User = Depends(require_role("owner", "admin", "member"))):
     return db.scalars(
         select(Chatbot).where(Chatbot.tenant_id == user.tenant_id).order_by(Chatbot.created_at.desc())
     ).all()
 
 
 @router.post("", response_model=ChatbotOut, status_code=201)
-def create_chatbot(body: ChatbotCreate, db: DB, user: CurrentUser):
+def create_chatbot(
+    body: ChatbotCreate,
+    db: DB,
+    user: User = Depends(require_role("owner", "admin")),
+):
     data = body.model_dump(exclude_none=True)
     data["allowed_domains"] = _normalise_domains(data.get("allowed_domains", []))
     data["theme"] = {**DEFAULT_THEME, **data.get("theme", {})}
@@ -43,11 +48,9 @@ def create_chatbot(body: ChatbotCreate, db: DB, user: CurrentUser):
 
 
 @router.get("/options")
-def chatbot_options(user: CurrentUser):
+def chatbot_options(user: User = Depends(require_role("owner", "admin", "member"))):
     """Choices for the admin UI: providers, tools and the platform defaults."""
     return {
-        # Keep `providers` as names for API compatibility; richer metadata is
-        # available in `provider_details` for selector UIs.
         "providers": list(PROVIDERS),
         "provider_details": [
             {
@@ -72,12 +75,17 @@ def chatbot_options(user: CurrentUser):
 
 
 @router.get("/{chatbot_id}", response_model=ChatbotOut)
-def get_chatbot(chatbot: OwnedChatbot):
+def get_chatbot(chatbot: OwnedChatbot, user: User = Depends(require_role("owner", "admin", "member"))):
     return chatbot
 
 
 @router.patch("/{chatbot_id}", response_model=ChatbotOut)
-def update_chatbot(body: ChatbotUpdate, chatbot: OwnedChatbot, db: DB):
+def update_chatbot(
+    body: ChatbotUpdate,
+    chatbot: OwnedChatbot,
+    db: DB,
+    user: User = Depends(require_role("owner", "admin")),
+):
     data = body.model_dump(exclude_unset=True)
     if "allowed_domains" in data:
         data["allowed_domains"] = _normalise_domains(data["allowed_domains"] or [])
@@ -91,21 +99,50 @@ def update_chatbot(body: ChatbotUpdate, chatbot: OwnedChatbot, db: DB):
 
 
 @router.post("/{chatbot_id}/rotate-key", response_model=ChatbotOut)
-def rotate_public_key(chatbot: OwnedChatbot, db: DB):
+def rotate_public_key(
+    chatbot: OwnedChatbot,
+    request: Request,
+    db: DB,
+    user: User = Depends(require_role("owner", "admin")),
+):
     chatbot.public_key = generate_public_key()
+    record_audit_event(
+        db,
+        tenant_id=user.tenant_id,
+        actor=user,
+        action="chatbot.key_rotated",
+        target_type="chatbot",
+        target_id=chatbot.id,
+        request=request,
+    )
     db.commit()
     db.refresh(chatbot)
     return chatbot
 
 
 @router.delete("/{chatbot_id}", status_code=204)
-def delete_chatbot(chatbot: OwnedChatbot, db: DB):
+def delete_chatbot(
+    chatbot: OwnedChatbot,
+    request: Request,
+    db: DB,
+    user: User = Depends(require_role("owner", "admin")),
+):
+    record_audit_event(
+        db,
+        tenant_id=user.tenant_id,
+        actor=user,
+        action="chatbot.deleted",
+        target_type="chatbot",
+        target_id=chatbot.id,
+        request=request,
+        meta={"name": chatbot.name},
+    )
     db.delete(chatbot)
     db.commit()
 
 
 @router.get("/{chatbot_id}/embed")
-def embed_code(chatbot: OwnedChatbot):
+def embed_code(chatbot: OwnedChatbot, user: User = Depends(require_role("owner", "admin", "member"))):
     """The snippet a customer pastes into their website."""
     base = settings.public_base_url.rstrip("/")
     script_url = widget_script_url(base)

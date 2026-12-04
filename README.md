@@ -26,7 +26,7 @@ Start each new chatbot project from here and extend it instead of starting over.
 - **Website widget**: one-line embed, Shadow DOM (host CSS can't break it), streaming replies, chat survives page
   navigation, suggested questions, mobile full-screen, brand color/position/avatar/light-dark, JS API
   (`GlobalChatbot.open() / close() / toggle() / sendMessage(text) / reset()`).
-- **Multi-tenant**: companies → users → chatbots; every query is tenant-scoped.
+- **Multi-tenant & RBAC**: companies → users (`owner`, `admin`, `member`) → chatbots; every query is tenant-scoped, admin sessions use short-lived access tokens + rotating `HttpOnly` refresh cookies with CSRF protection, and sensitive actions are recorded in the audit log. Registration defaults to `invite_only` in production (bootstrap the first owner via `python -m scripts.bootstrap_owner`).
 - **Knowledge base**: add text, files (.txt/.md/.csv/.json/.html) or **web page URLs**; chunked, embedded into
   **pgvector**, and searched with hybrid retrieval (vector similarity + BM25 keywords, fused by reciprocal rank).
 - **Tools / actions**: lead capture, appointment booking, human handoff by email, and any HTTP API as a tool,

@@ -22,8 +22,9 @@ class LoginRequest(BaseModel):
 
 
 class TokenResponse(BaseModel):
-    access_token: str
+    access_token: str = ""
     token_type: str = "bearer"
+    requires_verification: bool = False
 
 
 class UserOut(ORMModel):
@@ -33,6 +34,69 @@ class UserOut(ORMModel):
     role: str
     tenant_id: str
     tenant_name: str = ""
+    is_active: bool = True
+    email_verified: bool = True
+    created_at: datetime | None = None
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str = Field(min_length=10, max_length=256)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class VerifyEmailRequest(BaseModel):
+    token: str = Field(min_length=10, max_length=256)
+
+
+class ResendVerificationRequest(BaseModel):
+    email: EmailStr
+
+
+class TeamInviteCreate(BaseModel):
+    email: EmailStr
+    role: str = Field(default="member", pattern=r"^(admin|member)$")
+
+
+class TeamInviteOut(ORMModel):
+    id: str
+    email: str
+    role: str
+    expires_at: datetime
+    accepted_at: datetime | None = None
+    created_at: datetime
+    invite_url: str | None = None
+
+
+class AcceptInviteRequest(BaseModel):
+    token: str = Field(min_length=10, max_length=256)
+    full_name: str = Field(default="", max_length=200)
+    password: str = Field(min_length=8, max_length=128)
+
+
+class TeamUserUpdate(BaseModel):
+    role: str | None = Field(default=None, pattern=r"^(owner|admin|member)$")
+    is_active: bool | None = None
+
+
+class AuditLogOut(ORMModel):
+    id: str
+    actor_user_id: str | None = None
+    actor_email: str
+    action: str
+    target_type: str
+    target_id: str
+    ip_address: str
+    meta: dict[str, Any]
+    created_at: datetime
 
 
 # ---------- Chatbots ----------

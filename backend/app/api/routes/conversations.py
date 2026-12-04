@@ -2,12 +2,12 @@ import csv
 import io
 from datetime import datetime, time, timedelta, timezone
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select
 
-from app.api.deps import DB, CurrentUser
-from app.models import Chatbot, Conversation, IntegrationCall, Lead, Message
+from app.api.deps import DB, require_role
+from app.models import Chatbot, Conversation, IntegrationCall, Lead, Message, User
 from app.schemas import ConversationDetail, ConversationOut, IntegrationCallOut, LeadOut
 
 router = APIRouter(tags=["conversations"])
@@ -29,7 +29,7 @@ def _scope(db, user, chatbot_id: str | None) -> list[str]:
 @router.get("/conversations", response_model=list[ConversationOut])
 def list_conversations(
     db: DB,
-    user: CurrentUser,
+    user: User = Depends(require_role("owner", "admin", "member")),
     chatbot_id: str | None = None,
     limit: int = Query(50, le=200),
     offset: int = 0,
@@ -65,7 +65,11 @@ def list_conversations(
 
 
 @router.get("/conversations/{conversation_id}", response_model=ConversationDetail)
-def get_conversation(conversation_id: str, db: DB, user: CurrentUser):
+def get_conversation(
+    conversation_id: str,
+    db: DB,
+    user: User = Depends(require_role("owner", "admin", "member")),
+):
     conversation = db.get(Conversation, conversation_id)
     if not conversation or conversation.chatbot_id not in _tenant_chatbot_ids(db, user):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Conversation not found")
@@ -76,7 +80,12 @@ def get_conversation(conversation_id: str, db: DB, user: CurrentUser):
 
 
 @router.get("/leads", response_model=list[LeadOut])
-def list_leads(db: DB, user: CurrentUser, chatbot_id: str | None = None, limit: int = Query(100, le=500)):
+def list_leads(
+    db: DB,
+    user: User = Depends(require_role("owner", "admin", "member")),
+    chatbot_id: str | None = None,
+    limit: int = Query(100, le=500),
+):
     return db.scalars(
         select(Lead)
         .where(Lead.chatbot_id.in_(_scope(db, user, chatbot_id)))
@@ -86,7 +95,11 @@ def list_leads(db: DB, user: CurrentUser, chatbot_id: str | None = None, limit: 
 
 
 @router.get("/leads/export")
-def export_leads(db: DB, user: CurrentUser, chatbot_id: str | None = None):
+def export_leads(
+    db: DB,
+    user: User = Depends(require_role("owner", "admin", "member")),
+    chatbot_id: str | None = None,
+):
     leads = db.scalars(
         select(Lead).where(Lead.chatbot_id.in_(_scope(db, user, chatbot_id))).order_by(Lead.created_at.desc())
     ).all()
@@ -105,7 +118,7 @@ def export_leads(db: DB, user: CurrentUser, chatbot_id: str | None = None):
 
 
 @router.get("/dashboard/stats")
-def dashboard_stats(db: DB, user: CurrentUser):
+def dashboard_stats(db: DB, user: User = Depends(require_role("owner", "admin", "member"))):
     ids = _tenant_chatbot_ids(db, user)
     conversation_ids = select(Conversation.id).where(Conversation.chatbot_id.in_(ids))
     calls = db.scalars(select(IntegrationCall).where(IntegrationCall.chatbot_id.in_(ids))).all()
@@ -139,7 +152,7 @@ def dashboard_stats(db: DB, user: CurrentUser):
 @router.get("/integration-calls", response_model=list[IntegrationCallOut])
 def list_integration_calls(
     db: DB,
-    user: CurrentUser,
+    user: User = Depends(require_role("owner", "admin", "member")),
     chatbot_id: str | None = None,
     conversation_id: str | None = None,
     integration_id: str | None = None,
@@ -156,7 +169,11 @@ def list_integration_calls(
 
 
 @router.get("/dashboard/analytics")
-def dashboard_analytics(db: DB, user: CurrentUser, days: int = Query(30, ge=7, le=90)):
+def dashboard_analytics(
+    db: DB,
+    user: User = Depends(require_role("owner", "admin", "member")),
+    days: int = Query(30, ge=7, le=90),
+):
     """Return exact UTC-day buckets for all conversations and leads in this tenant."""
     if days not in (7, 30, 90):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "days must be one of 7, 30, or 90")

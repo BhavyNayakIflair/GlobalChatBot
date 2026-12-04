@@ -23,7 +23,15 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://chatbot_user:change_me@localhost:5434/chatbot_db"
 
     secret_key: str = "replace_with_a_secure_random_secret"
-    access_token_expire_minutes: int = 60 * 24
+    access_token_expire_minutes: int = 15
+    refresh_token_expire_days: int = 7
+
+    # Registration & authentication (empty -> 'open' in development, 'invite_only' in production)
+    registration_mode: str = ""  # open | invite_only | closed
+    require_email_verification: bool = False
+    bootstrap_owner_email: str = ""
+    bootstrap_owner_password: str = ""
+    bootstrap_company_name: str = ""
 
     # LLM Providers
     default_llm_provider: str = "openai"
@@ -90,9 +98,10 @@ class Settings(BaseSettings):
     # Conversation idle timeout before emitting conversation.ended
     conversation_idle_timeout_minutes: int = 30
 
-    # Login throttling defaults
+    # Login throttling & lockout
     login_attempts_limit: int = 10
     login_attempt_window: int = 300
+    login_lockout_seconds: int = 900
 
     # Outgoing email (used by the email integration when it has no own SMTP settings).
     smtp_host: str = ""
@@ -138,6 +147,14 @@ class Settings(BaseSettings):
     @classmethod
     def _empty_to_none(cls, value):
         return value or None
+
+    @property
+    def effective_registration_mode(self) -> str:
+        """Default to invite_only in production unless explicitly overridden."""
+        mode = (self.registration_mode or "").strip().lower()
+        if mode in ("open", "invite_only", "closed"):
+            return mode
+        return "open" if self.app_env == "development" else "invite_only"
 
     @property
     def llm_provider(self) -> str:

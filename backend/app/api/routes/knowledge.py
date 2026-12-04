@@ -1,11 +1,11 @@
 import httpx
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from sqlalchemy import func, select
 
 from app.ai.knowledge import add_document, fetch_url, html_to_text
-from app.api.deps import DB, OwnedChatbot
+from app.api.deps import DB, OwnedChatbot, require_role
 from app.core.safe_http import UnsafeURLError
-from app.models import KnowledgeChunk, KnowledgeDocument
+from app.models import KnowledgeChunk, KnowledgeDocument, User
 from app.schemas import KnowledgeDocumentDetail, KnowledgeDocumentOut, KnowledgeTextCreate, KnowledgeUrlCreate
 
 router = APIRouter(prefix="/chatbots/{chatbot_id}/knowledge", tags=["knowledge"])
@@ -30,7 +30,7 @@ def _get_doc(db, chatbot, document_id) -> KnowledgeDocument:
 
 
 @router.get("", response_model=list[KnowledgeDocumentOut])
-def list_documents(chatbot: OwnedChatbot, db: DB):
+def list_documents(chatbot: OwnedChatbot, db: DB, user: User = Depends(require_role("owner", "admin", "member"))):
     counts = dict(
         db.execute(
             select(KnowledgeChunk.document_id, func.count())
@@ -47,13 +47,23 @@ def list_documents(chatbot: OwnedChatbot, db: DB):
 
 
 @router.post("/text", response_model=KnowledgeDocumentOut, status_code=201)
-def add_text(body: KnowledgeTextCreate, chatbot: OwnedChatbot, db: DB):
+def add_text(
+    body: KnowledgeTextCreate,
+    chatbot: OwnedChatbot,
+    db: DB,
+    user: User = Depends(require_role("owner", "admin")),
+):
     doc = add_document(db, chatbot.id, body.title, body.content)
     return _out(doc, len(doc.chunks))
 
 
 @router.post("/url", response_model=KnowledgeDocumentOut, status_code=201)
-def add_url(body: KnowledgeUrlCreate, chatbot: OwnedChatbot, db: DB):
+def add_url(
+    body: KnowledgeUrlCreate,
+    chatbot: OwnedChatbot,
+    db: DB,
+    user: User = Depends(require_role("owner", "admin")),
+):
     try:
         title, text = fetch_url(body.url)
     except (httpx.HTTPError, UnsafeURLError) as exc:
@@ -65,7 +75,13 @@ def add_url(body: KnowledgeUrlCreate, chatbot: OwnedChatbot, db: DB):
 
 
 @router.post("/file", response_model=KnowledgeDocumentOut, status_code=201)
-async def add_file(chatbot: OwnedChatbot, db: DB, file: UploadFile = File(...), title: str = Form("")):
+async def add_file(
+    chatbot: OwnedChatbot,
+    db: DB,
+    file: UploadFile = File(...),
+    title: str = Form(""),
+    user: User = Depends(require_role("owner", "admin")),
+):
     name = file.filename or "upload.txt"
     if not name.lower().endswith(TEXT_EXTENSIONS):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Supported file types: {', '.join(TEXT_EXTENSIONS)}")
@@ -82,12 +98,22 @@ async def add_file(chatbot: OwnedChatbot, db: DB, file: UploadFile = File(...), 
 
 
 @router.get("/{document_id}", response_model=KnowledgeDocumentDetail)
-def get_document(document_id: str, chatbot: OwnedChatbot, db: DB):
+def get_document(
+    document_id: str,
+    chatbot: OwnedChatbot,
+    db: DB,
+    user: User = Depends(require_role("owner", "admin", "member")),
+):
     doc = _get_doc(db, chatbot, document_id)
     return _out(doc, len(doc.chunks), detail=True)
 
 
 @router.delete("/{document_id}", status_code=204)
-def delete_document(document_id: str, chatbot: OwnedChatbot, db: DB):
+def delete_document(
+    document_id: str,
+    chatbot: OwnedChatbot,
+    db: DB,
+    user: User = Depends(require_role("owner", "admin")),
+):
     db.delete(_get_doc(db, chatbot, document_id))
     db.commit()

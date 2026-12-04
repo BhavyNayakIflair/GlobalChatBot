@@ -1,5 +1,6 @@
 """All ORM models. Import from here so Alembic autogenerate sees every table."""
 
+from app.models.auth import AuditLog, RefreshSession, TeamInvite, UserToken
 from app.models.base import Base
 from app.models.chatbot import Chatbot
 from app.models.conversation import Conversation, Lead, Message
@@ -11,6 +12,7 @@ from app.models.tenant import Tenant, User
 from app.models.usage import UsageLog
 
 __all__ = [
+    "AuditLog",
     "Base",
     "Chatbot",
     "Conversation",
@@ -21,8 +23,10 @@ __all__ = [
     "KnowledgeDocument",
     "Lead",
     "Message",
+    "RefreshSession",
+    "TeamInvite",
     "Tenant",
     "UsageLog",
     "User",
+    "UserToken",
 ]
-
