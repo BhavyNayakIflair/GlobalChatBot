@@ -70,7 +70,11 @@ class RouteAwareCORSMiddleware:
             if message["type"] == "http.response.start":
                 response_headers = MutableHeaders(scope=message)
                 if widget_asset:
-                    response_headers["Cache-Control"] = "no-cache, must-revalidate"
+                    qs = scope.get("query_string", b"")
+                    if b"v=" in qs:
+                        response_headers["Cache-Control"] = "public, max-age=31536000, immutable"
+                    else:
+                        response_headers["Cache-Control"] = "no-cache, must-revalidate"
                 if allowed and origin:
                     response_headers["Access-Control-Allow-Origin"] = "*" if widget else origin
                     if not widget:

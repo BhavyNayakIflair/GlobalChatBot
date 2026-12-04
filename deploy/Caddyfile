@@ -1,0 +1,63 @@
+{
+	email {$ACME_EMAIL:ops@example.com}
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	request_body {
+		max_size 15MB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	# Embeddable widget and demo pages can be loaded cross-origin
+	handle /widget/* {
+		header -X-Frame-Options
+		reverse_proxy api:8000
+	}
+
+	handle /demo/* {
+		reverse_proxy api:8000
+	}
+
+	# SSE streaming endpoint: disable buffering completely
+	handle /api/public/*/chat/stream {
+		reverse_proxy api:8000 {
+			flush_interval -1
+			transport http {
+				read_timeout 120s
+			}
+		}
+	}
+
+	# Backend API, health probes, and metrics
+	handle /api/* {
+		header X-Frame-Options "DENY"
+		reverse_proxy api:8000
+	}
+
+	handle /health* {
+		reverse_proxy api:8000
+	}
+
+	handle /readyz {
+		reverse_proxy api:8000
+	}
+
+	handle /metrics {
+		reverse_proxy api:8000
+	}
+
+	# Admin SPA with strict CSP
+	handle {
+		header X-Frame-Options "DENY"
+		header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://{$DOMAIN} https://*.ingest.sentry.io; frame-ancestors 'none'; base-uri 'self'"
+		reverse_proxy admin:8080
+	}
+}

@@ -195,13 +195,7 @@ class Settings(BaseSettings):
         return self.default_llm_provider
 
     def validate_production_settings(self) -> None:
-        """Raise RuntimeError if running in production with insecure defaults.
-
-        Checks:
-        * DEBUG must be False
-        * secret_key must not be the placeholder
-        * database_url must not contain the default password 'change_me'
-        """
+        """Raise RuntimeError if running in production with insecure or incomplete configuration."""
         if bool(self.turnstile_site_key) != bool(self.turnstile_secret_key):
             raise RuntimeError("Turnstile requires both TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY.")
         if self.app_env != "development":
@@ -214,6 +208,28 @@ class Settings(BaseSettings):
                 insecure.append("default DB credentials")
             if not self.integration_encryption_key.strip():
                 insecure.append("missing INTEGRATION_ENCRYPTION_KEY")
+            else:
+                from cryptography.fernet import Fernet
+                for k in self.integration_encryption_key.split(","):
+                    k = k.strip()
+                    if k:
+                        try:
+                            Fernet(k.encode("ascii"))
+                        except Exception:
+                            insecure.append("invalid INTEGRATION_ENCRYPTION_KEY")
+                            break
+            if not self.public_base_url.startswith("https://") or "localhost" in self.public_base_url:
+                insecure.append("PUBLIC_BASE_URL must be a non-localhost https:// URL")
+            if not self.frontend_url.startswith("https://") or "localhost" in self.frontend_url:
+                insecure.append("FRONTEND_URL must be a non-localhost https:// URL")
+            if not self.admin_cors_origins or any("*" in o for o in self.admin_cors_origins):
+                insecure.append("ADMIN_CORS_ORIGINS must list explicit origin(s)")
+            if not self.trusted_proxy_ips:
+                insecure.append("TRUSTED_PROXY_IPS must be configured behind reverse proxy")
+            if self.smtp_host and self.smtp_user and not self.smtp_password:
+                insecure.append("SMTP_PASSWORD missing for configured SMTP_USER")
+            if self.sentry_dsn and not self.sentry_dsn.startswith("https://"):
+                insecure.append("SENTRY_DSN must be an https:// DSN")
             if insecure:
                 raise RuntimeError(
                     f"Insecure configuration for production: {', '.join(insecure)}. "

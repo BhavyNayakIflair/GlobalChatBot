@@ -1,7 +1,12 @@
 **/node_modules
 **/dist
 **/venv
+**/.venv
 **/__pycache__
+**/*.pyc
 **/.env
+**/.env.local
+**/.env.production
 **/.pytest_cache
 .git
+docs/ui-screenshots

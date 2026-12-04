@@ -36,8 +36,9 @@ services:
     env_file: backend/.env
     environment: &backend_environment
       DATABASE_URL: postgresql+psycopg://chatbot_user:change_me@postgres:5432/chatbot_db
-      APP_ENV: production
+      APP_ENV: development
       REDIS_URL: redis://redis:6379/0
+    command: ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
     ports:
       - "8000:8000"
     depends_on:
