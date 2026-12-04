@@ -1,4 +1,6 @@
-from sqlalchemy import JSON, ForeignKey, String, Text
+from datetime import datetime
+
+from sqlalchemy import Boolean, DateTime, JSON, ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, IdMixin, TimestampMixin
@@ -29,8 +31,27 @@ class Message(IdMixin, TimestampMixin, Base):
     role: Mapped[str] = mapped_column(String(20))  # user | assistant | tool
     content: Mapped[str] = mapped_column(Text, default="")
     meta: Mapped[dict] = mapped_column(JSON, default=dict)  # tool calls, sources, token usage
+    feedback_rating: Mapped[str | None] = mapped_column(String(10), nullable=True)  # up | down
+    feedback_comment: Mapped[str] = mapped_column(Text, default="")
+    feedback_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     conversation: Mapped[Conversation] = relationship(back_populates="messages")
+
+
+class UnansweredQuestion(IdMixin, TimestampMixin, Base):
+    __tablename__ = "unanswered_questions"
+
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), index=True)
+    chatbot_id: Mapped[str] = mapped_column(ForeignKey("chatbots.id", ondelete="CASCADE"), index=True)
+    conversation_id: Mapped[str | None] = mapped_column(
+        ForeignKey("conversations.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    message_id: Mapped[str | None] = mapped_column(
+        ForeignKey("messages.id", ondelete="SET NULL"), nullable=True
+    )
+    question: Mapped[str] = mapped_column(Text)
+    reason: Mapped[str] = mapped_column(String(40), default="no_knowledge")  # no_knowledge | thumbs_down | provider_error
+    resolved: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class Lead(IdMixin, TimestampMixin, Base):

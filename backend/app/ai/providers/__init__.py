@@ -72,7 +72,8 @@ def get_provider(requested: str | None = None, enable_fallback: bool = True) -> 
     # Only use mock when no real provider has credentials. A mock response after a provider
     # outage looks successful but is fabricated and can hide a broken production configuration.
     chain: list[LLMProvider] = []
-    candidates = [primary_name, "openai", "anthropic", "gemini", "nvidia"]
+    configured_order = [p.strip().lower() for p in (settings.fallback_provider_order or "").split(",") if p.strip()]
+    candidates = [primary_name, *configured_order, "nvidia", "openai", "anthropic", "gemini"]
     seen = set()
 
     for cand in candidates:

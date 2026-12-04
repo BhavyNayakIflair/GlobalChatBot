@@ -3,7 +3,7 @@
 from app.models.auth import AuditLog, RefreshSession, TeamInvite, UserToken
 from app.models.base import Base
 from app.models.chatbot import Chatbot
-from app.models.conversation import Conversation, Lead, Message
+from app.models.conversation import Conversation, Lead, Message, UnansweredQuestion
 from app.models.integration import Integration
 from app.models.integration_call import IntegrationCall
 from app.models.job import Job
@@ -26,6 +26,7 @@ __all__ = [
     "RefreshSession",
     "TeamInvite",
     "Tenant",
+    "UnansweredQuestion",
     "UsageLog",
     "User",
     "UserToken",

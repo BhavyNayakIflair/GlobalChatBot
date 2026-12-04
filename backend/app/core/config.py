@@ -112,6 +112,17 @@ class Settings(BaseSettings):
     smtp_use_tls: bool = True
     smtp_mode: str = "default"  # default | none | starttls | ssl
 
+    # AI Safety, Resilience & Plan Quotas
+    require_tool_confirmation: bool | None = None  # defaults to False in development, True in production
+    max_tool_calls_per_conversation: int = 10
+    max_output_tokens: int = 4096
+    pii_redact_logs: bool = True
+    llm_timeout_seconds: float = 30.0
+    llm_circuit_breaker_threshold: int = 5
+    llm_circuit_breaker_cooldown_seconds: int = 60
+    fallback_provider_order: str = "nvidia,openai,anthropic,gemini"
+    model_allowlist_by_plan: dict[str, list[str]] = {}
+
     # Public widget protection
     rate_limit_per_minute: int = 30
     trusted_proxy_ips: list[str] = []
@@ -147,6 +158,12 @@ class Settings(BaseSettings):
     @classmethod
     def _empty_to_none(cls, value):
         return value or None
+
+    @property
+    def effective_require_tool_confirmation(self) -> bool:
+        if self.require_tool_confirmation is not None:
+            return self.require_tool_confirmation
+        return self.app_env != "development"
 
     @property
     def effective_registration_mode(self) -> str:

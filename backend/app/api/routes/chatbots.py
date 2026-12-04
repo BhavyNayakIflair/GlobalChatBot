@@ -1,7 +1,8 @@
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy import select
 
-from app.ai.providers import PROVIDER_METADATA, PROVIDERS, provider_has_key, resolve_provider_name
+from app.ai.providers import PROVIDER_METADATA, PROVIDERS, provider_has_key, resolve_model_name, resolve_provider_name
+from app.ai.providers.resilience import is_model_allowed_for_plan
 from app.ai.tools import builtin_tools
 from app.api.deps import DB, OwnedChatbot, require_role
 from app.core.config import settings
@@ -38,6 +39,14 @@ def create_chatbot(
     user: User = Depends(require_role("owner", "admin")),
 ):
     data = body.model_dump(exclude_none=True)
+    effective_provider = resolve_provider_name(data.get("llm_provider"))
+    effective_model = resolve_model_name(effective_provider, data.get("llm_model"))
+    if not is_model_allowed_for_plan(user.tenant.plan, effective_provider, effective_model):
+        from fastapi import HTTPException, status
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            f"Model '{effective_model}' is not included in your '{user.tenant.plan}' plan.",
+        )
     data["allowed_domains"] = _normalise_domains(data.get("allowed_domains", []))
     data["theme"] = {**DEFAULT_THEME, **data.get("theme", {})}
     chatbot = Chatbot(tenant_id=user.tenant_id, **data)
@@ -87,6 +96,15 @@ def update_chatbot(
     user: User = Depends(require_role("owner", "admin")),
 ):
     data = body.model_dump(exclude_unset=True)
+    if "llm_provider" in data or "llm_model" in data:
+        next_provider = resolve_provider_name(data.get("llm_provider", chatbot.llm_provider))
+        next_model = resolve_model_name(next_provider, data.get("llm_model", chatbot.llm_model))
+        if not is_model_allowed_for_plan(user.tenant.plan, next_provider, next_model):
+            from fastapi import HTTPException, status
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN,
+                f"Model '{next_model}' is not included in your '{user.tenant.plan}' plan.",
+            )
     if "allowed_domains" in data:
         data["allowed_domains"] = _normalise_domains(data["allowed_domains"] or [])
     if "theme" in data:

@@ -10,6 +10,7 @@ class Tenant(IdMixin, TimestampMixin, Base):
     __tablename__ = "tenants"
 
     name: Mapped[str] = mapped_column(String(200))
+    plan: Mapped[str] = mapped_column(String(30), default="pro")  # free | pro | enterprise
     monthly_token_quota: Mapped[int] = mapped_column(default=1_000_000)
     daily_message_quota: Mapped[int] = mapped_column(default=1_000)
 

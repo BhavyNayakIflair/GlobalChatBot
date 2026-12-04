@@ -73,11 +73,14 @@ class MockProvider(LLMProvider):
 
     @staticmethod
     def _first_knowledge_excerpt(messages: list[dict]) -> str:
+        from app.ai.safety import UNTRUSTED_END, UNTRUSTED_START
+
         for m in messages:
             content = m.get("content") or ""
             if m["role"] == "system" and content.startswith(KNOWLEDGE_HEADER):
                 parts = content.split("\n---\n")
                 if len(parts) > 1:
                     body = parts[1].split("\n", 1)[-1].strip()  # drop the "[source]" line
+                    body = body.replace(UNTRUSTED_START, "").replace(UNTRUSTED_END, "").strip()
                     return body[:500] + ("…" if len(body) > 500 else "")
         return ""

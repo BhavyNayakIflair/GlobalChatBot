@@ -24,13 +24,13 @@ class OpenAIProvider(LLMProvider):
         self.client = OpenAI(
             api_key=self.api_key or "mock-key",
             base_url=self.base_url,
-            timeout=30.0,
+            timeout=settings.llm_timeout_seconds,
             max_retries=2,
         )
         self.async_client = AsyncOpenAI(
             api_key=self.api_key or "mock-key",
             base_url=self.base_url,
-            timeout=30.0,
+            timeout=settings.llm_timeout_seconds,
             max_retries=2,
         )
 
