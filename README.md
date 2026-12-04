@@ -109,6 +109,7 @@ For production, do not use NVIDIA trial inference as an SLA-backed service: moni
 - To use NVIDIA's hosted reranker for hybrid retrieval, set `RERANKER_PROVIDER=nvidia` and provide `NVIDIA_RERANK_API_KEY` (or a key with reranker access in `NVIDIA_API_KEY`). It calls NVIDIA's reranking endpoint; on a logged provider/API error it falls back to the local keyword reranker. The Parse model is not yet integrated into document uploads.
 
 Tests: `cd backend && venv/bin/python -m pytest` (SQLite + mock LLM, no services needed).
+RAG Evaluation: `cd backend && venv/bin/python -m scripts.eval_rag` (runs golden-question retrieval hit-rate and answer checks against the mock provider).
 
 ## Putting a bot on a live website
 

@@ -151,6 +151,9 @@ export const conversationApi = {
   stats: () => data(api.get('/dashboard/stats')),
   analytics: (days) => data(api.get('/dashboard/analytics', { params: { days } })),
   integrationCalls: (params) => data(api.get('/integration-calls', { params })),
+  feedback: (botId, params) => data(api.get(`/chatbots/${botId}/feedback`, { params })),
+  unanswered: (botId, params) => data(api.get(`/chatbots/${botId}/unanswered`, { params })),
+  resolveUnanswered: (id, resolved = true) => data(api.patch(`/unanswered/${id}`, { resolved })),
 }
 
 export default api
