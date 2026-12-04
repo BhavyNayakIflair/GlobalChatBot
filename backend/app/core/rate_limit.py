@@ -72,7 +72,10 @@ class RedisRateLimiter:
     def redis(self):
         if self._redis_override is not None:
             return self._redis_override
-        return get_redis()
+        try:
+            return get_redis()
+        except redis.RedisError:
+            return None
 
     @redis.setter
     def redis(self, value) -> None:
@@ -91,7 +94,10 @@ class RedisRateLimiter:
             "return current"
         )
         try:
-            current = self.redis.eval(script, 1, r_key, self.window)
+            client = self.redis
+            if client is None:
+                return self.fallback.allow(key)
+            current = client.eval(script, 1, r_key, self.window)
             return int(current) <= self.limit
         except redis.RedisError:
             logger.warning("Redis rate limiter unavailable; using process-local fallback")
@@ -99,8 +105,10 @@ class RedisRateLimiter:
 
     def reset(self) -> None:
         try:
-            for key in self.redis.scan_iter(f"{self.prefix}:*"):
-                self.redis.delete(key)
+            client = self.redis
+            if client is not None:
+                for key in client.scan_iter(f"{self.prefix}:*"):
+                    client.delete(key)
         except redis.RedisError:
             logger.debug("Could not reset Redis rate-limit keys")
         self.fallback.reset()

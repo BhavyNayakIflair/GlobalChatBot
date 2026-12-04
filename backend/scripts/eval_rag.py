@@ -12,13 +12,14 @@ import sys
 import tempfile
 from pathlib import Path
 
-# Ensure offline SQLite + MockProvider + HashEmbedder when run standalone in CI
-if "DATABASE_URL" not in os.environ:
-    _tmp = tempfile.mkdtemp()
-    os.environ["DATABASE_URL"] = f"sqlite:///{os.path.join(_tmp, 'eval.db')}"
-os.environ.setdefault("DEFAULT_LLM_PROVIDER", "mock")
-os.environ.setdefault("EMBEDDING_PROVIDER", "hash")
-os.environ.setdefault("REDIS_URL", "")
+# Ensure offline SQLite + MockProvider + HashEmbedder only when executed as CLI script
+if __name__ == "__main__":
+    if "DATABASE_URL" not in os.environ:
+        _tmp = tempfile.mkdtemp()
+        os.environ["DATABASE_URL"] = f"sqlite:///{os.path.join(_tmp, 'eval.db')}"
+    os.environ.setdefault("DEFAULT_LLM_PROVIDER", "mock")
+    os.environ.setdefault("EMBEDDING_PROVIDER", "hash")
+    os.environ.setdefault("REDIS_URL", "")
 
 from sqlalchemy import create_engine  # noqa: E402
 from sqlalchemy.orm import sessionmaker  # noqa: E402
