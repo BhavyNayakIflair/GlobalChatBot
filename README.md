@@ -32,8 +32,7 @@ Start each new chatbot project from here and extend it instead of starting over.
 - **Integrations**: email (SMTP), CRM/Zapier/Make/n8n webhook, booking link, custom API. Secrets are masked in the UI.
 - **Security for live sites**: per-bot domain allow-list, per-visitor rate limit, message length limit, rotatable
   public key, no cookies (CORS-safe).
-- **Works without an API key**: a deterministic *mock* provider answers from the knowledge base and triggers tools,
-  so you can develop and demo for free.
+- **Observability & reliability**: structured JSON logging with `X-Request-ID` propagation into worker jobs, optional Sentry (`SENTRY_DSN` / `VITE_SENTRY_DSN`) with PII scrubbing, Prometheus metrics (`/metrics`), `/healthz` + `/readyz` + `/api/status`, Redis hot-config caching, and alert rules in [docs/ALERTS.md](docs/ALERTS.md).
 
 ## Quick start (local development)
 

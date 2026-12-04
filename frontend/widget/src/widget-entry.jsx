@@ -1,7 +1,24 @@
+import * as Sentry from '@sentry/browser'
 import { createRoot } from 'react-dom/client'
 import Widget from './Widget'
 import css from './styles/widget.css?inline'
 import { readScriptConfig } from './utils/config'
+
+const sentryDsn = import.meta.env.VITE_SENTRY_DSN
+if (sentryDsn) {
+  Sentry.init({
+    dsn: sentryDsn,
+    environment: import.meta.env.MODE,
+    sendDefaultPii: false,
+    beforeSend(event) {
+      if (event.user) {
+        delete event.user.email
+        delete event.user.ip_address
+      }
+      return event
+    },
+  })
+}
 
 /**
  * Mount the widget inside a Shadow DOM so the host website's CSS can't break it (and ours can't
