@@ -127,7 +127,7 @@ jobs:
           load: true
           tags: global-chatbot-admin:ci
       - name: Trivy vulnerability scan (API image)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: global-chatbot-api:ci
           format: table
