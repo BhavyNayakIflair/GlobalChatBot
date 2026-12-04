@@ -1,7 +1,7 @@
 # Build context is the repository root.
 
 # 1) Build the embeddable widget bundle
-FROM node:24.11-alpine AS widget
+FROM node:26.14-alpine AS widget
 WORKDIR /widget
 COPY frontend/widget/package*.json ./
 RUN npm ci
