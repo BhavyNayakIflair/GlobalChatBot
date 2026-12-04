@@ -1,8 +1,8 @@
-import { Building2, ExternalLink, ScrollText, ShieldCheck, Trash2, User, UserPlus, Users } from 'lucide-react'
+import { Building2, Download, ExternalLink, ScrollText, ShieldCheck, Trash2, User, UserPlus, Users } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { Alert, CopyButton, Field, PageHeader } from '../../components/ui/index.jsx'
 import { useAuth } from '../../context/AuthContext'
-import { API_URL, auditApi, authApi, errorMessage, teamApi } from '../../services/api'
+import { API_URL, auditApi, authApi, errorMessage, gdprApi, teamApi } from '../../services/api'
 import { formatDate } from '../../utils/format'
 
 export default function Settings() {
@@ -48,29 +48,132 @@ export default function Settings() {
               </dl>
             </div>
           )}
-          {tab === 'Workspace' && (
-            <div className="card form narrow" style={{ maxWidth: 760 }}>
-              <h3>Workspace</h3>
-              <dl className="details">
-                <dt>Company</dt>
-                <dd>{user.tenant_name}</dd>
-                <dt>Role</dt>
-                <dd>{user.role}</dd>
-                <dt>API</dt>
-                <dd>
-                  <a href={`${API_URL}/docs`} target="_blank" rel="noreferrer">
-                    Open API documentation <ExternalLink size={13} />
-                  </a>
-                </dd>
-              </dl>
-            </div>
-          )}
+          {tab === 'Workspace' && <WorkspaceTab user={user} />}
           {tab === 'Team' && <TeamTab user={user} />}
           {tab === 'Security' && <SecurityTab />}
           {tab === 'Audit log' && canViewAudit && <AuditLogTab />}
         </div>
       </div>
     </>
+  )
+}
+
+function WorkspaceTab({ user }) {
+  const isOwner = user?.role === 'owner'
+  const [retentionDays, setRetentionDays] = useState('')
+  const [visitorId, setVisitorId] = useState('')
+  const [msg, setMsg] = useState('')
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    gdprApi
+      .getRetention()
+      .then((res) => setRetentionDays(res.retention_days ? String(res.retention_days) : ''))
+      .catch(() => {})
+  }, [])
+
+  async function saveRetention(e) {
+    e.preventDefault()
+    setError('')
+    setMsg('')
+    try {
+      const days = retentionDays.trim() ? Number(retentionDays) : null
+      await gdprApi.updateRetention(days)
+      setMsg(days ? `Retention set to ${days} days.` : 'Retention policy cleared.')
+    } catch (err) {
+      setError(errorMessage(err))
+    }
+  }
+
+  async function exportWorkspace() {
+    setError('')
+    try {
+      const data = await gdprApi.exportData()
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = 'workspace-gdpr-export.json'
+      a.click()
+      URL.revokeObjectURL(url)
+    } catch (err) {
+      setError(errorMessage(err))
+    }
+  }
+
+  async function deleteVisitor(e) {
+    e.preventDefault()
+    if (!visitorId.trim()) return
+    setError('')
+    setMsg('')
+    try {
+      const res = await gdprApi.deleteVisitor(visitorId.trim())
+      setVisitorId('')
+      setMsg(`Deleted ${res.deleted_conversations} conversation(s) and ${res.deleted_leads} lead(s).`)
+    } catch (err) {
+      setError(errorMessage(err))
+    }
+  }
+
+  return (
+    <div className="stack">
+      <div className="card form narrow" style={{ maxWidth: 760 }}>
+        <h3>Workspace</h3>
+        <dl className="details">
+          <dt>Company</dt>
+          <dd>{user.tenant_name}</dd>
+          <dt>Role</dt>
+          <dd>{user.role}</dd>
+          <dt>API</dt>
+          <dd>
+            <a href={`${API_URL}/docs`} target="_blank" rel="noreferrer">
+              Open API documentation <ExternalLink size={13} />
+            </a>
+          </dd>
+        </dl>
+      </div>
+
+      {isOwner && (
+        <div className="card form narrow" style={{ maxWidth: 760 }}>
+          <h3 style={{ margin: 0 }}>Data privacy &amp; GDPR</h3>
+          <Alert>{error}</Alert>
+          <Alert kind="info">{msg}</Alert>
+          <form className="form" onSubmit={saveRetention}>
+            <Field label="Conversation retention (days)" hint="Leave empty to keep indefinitely. Older conversations are purged automatically.">
+              <input
+                type="number"
+                min="1"
+                max="3650"
+                placeholder="e.g. 90"
+                value={retentionDays}
+                onChange={(e) => setRetentionDays(e.target.value)}
+              />
+            </Field>
+            <div className="save-bar">
+              <button className="btn btn-primary">Save retention</button>
+              <button type="button" className="btn" onClick={exportWorkspace}>
+                <Download size={14} /> Export workspace JSON
+              </button>
+            </div>
+          </form>
+
+          <form className="form" onSubmit={deleteVisitor} style={{ borderTop: '1px solid var(--border)', paddingTop: 14 }}>
+            <Field label="Erase visitor data (GDPR right to erasure)">
+              <input
+                placeholder="Visitor ID (e.g. vis_...)"
+                value={visitorId}
+                onChange={(e) => setVisitorId(e.target.value)}
+              />
+            </Field>
+            <div className="save-bar">
+              <button className="btn btn-danger" disabled={!visitorId.trim()}>
+                <Trash2 size={14} /> Delete visitor data
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
   )
 }
 

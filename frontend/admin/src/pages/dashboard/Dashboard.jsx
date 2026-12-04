@@ -281,6 +281,12 @@ export default function Dashboard() {
             <div className="chart-totals">
               <span><i className="chart-key chart-key-conversations" />{analytics.total_conversations} conversations</span>
               <span><i className="chart-key chart-key-leads" />{analytics.total_leads} leads</span>
+              {analytics.totals && (
+                <>
+                  <span>{(analytics.totals.tokens || 0).toLocaleString()} tokens</span>
+                  <span>${Number(analytics.totals.cost_usd || 0).toFixed(4)} est. cost</span>
+                </>
+              )}
             </div>
           )}
         </section>
@@ -295,8 +301,24 @@ export default function Dashboard() {
           </div>
           <div className="period-summary-value">
             <span className="stat-icon period-lead-icon"><Users size={17} /></span>
-            <div><strong>{analytics?.total_leads ?? '—'}</strong><span>Leads</span></div>
+            <div><strong>{analytics?.total_leads ?? '—'}</strong><span>Leads ({analytics?.totals?.lead_conversion_rate ?? 0}% conv.)</span></div>
           </div>
+          {analytics?.totals && (
+            <div className="activity-summary">
+              <div className="activity-summary-row">
+                <span className="muted small">Feedback score</span>
+                <strong>{analytics.totals.feedback_score != null ? `${analytics.totals.feedback_score}%` : '—'}</strong>
+              </div>
+              <div className="activity-summary-row">
+                <span className="muted small">Unanswered rate</span>
+                <strong>{analytics.totals.unanswered_rate ?? 0}%</strong>
+              </div>
+              <div className="activity-summary-row">
+                <span className="muted small">Integration success</span>
+                <strong>{analytics.totals.integration_success_rate != null ? `${analytics.totals.integration_success_rate}%` : '—'}</strong>
+              </div>
+            </div>
+          )}
           <div className="muted small">{updatedAt ? `Updated ${formatDate(updatedAt.toISOString())}` : 'Loading analytics…'}</div>
         </aside>
       </div>

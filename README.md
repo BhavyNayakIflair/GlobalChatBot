@@ -28,8 +28,7 @@ Start each new chatbot project from here and extend it instead of starting over.
   (`GlobalChatbot.open() / close() / toggle() / sendMessage(text) / reset()`).
 - **Multi-tenant & RBAC**: companies → users (`owner`, `admin`, `member`) → chatbots; every query is tenant-scoped, admin sessions use short-lived access tokens + rotating `HttpOnly` refresh cookies with CSRF protection, and sensitive actions are recorded in the audit log. Registration defaults to `invite_only` in production (bootstrap the first owner via `python -m scripts.bootstrap_owner`).
 - **Knowledge base**: add text, files (.pdf/.docx/.txt/.md/.csv/.json/.html, with optional NVIDIA Nemotron Parse OCR for scanned PDFs) or **crawled websites** (same-domain, sitemap, `robots.txt`, scheduled re-sync); chunked with per-chunk source metadata, deduplicated by content hash, embedded into **pgvector**, and searched with hybrid retrieval (vector similarity + BM25 keywords, fused by reciprocal rank).
-- **Tools / actions**: lead capture, appointment booking, human handoff by email, and any HTTP API as a tool,
-  all configured from the dashboard with no code.
+- **Inbox, Human Takeover & GDPR**: pause the AI bot on any conversation (`open`/`pending`/`closed`), assign teammates, reply live from the dashboard (delivered to the widget via long-poll events), export conversations/leads CSV, track tokens/cost/conversion/feedback analytics, and enforce GDPR export, per-visitor erasure, and retention purge schedules.
 - **Integrations**: email (SMTP), CRM/Zapier/Make/n8n webhook, booking link, custom API. Secrets are masked in the UI.
 - **Security for live sites**: per-bot domain allow-list, per-visitor rate limit, message length limit, rotatable
   public key, no cookies (CORS-safe).

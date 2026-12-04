@@ -231,11 +231,28 @@ class ConversationOut(ORMModel):
     visitor_id: str
     page_url: str
     status: str
+    assigned_user_id: str | None = None
+    bot_paused: bool = False
     meta: dict[str, Any]
     created_at: datetime
     updated_at: datetime
     message_count: int = 0
     last_message: str = ""
+
+
+class ConversationUpdateRequest(BaseModel):
+    status: Literal["open", "pending", "closed"] | None = None
+    bot_paused: bool | None = None
+    assigned_user_id: str | None = None
+
+
+class AgentReplyRequest(BaseModel):
+    content: str = Field(min_length=1, max_length=4000)
+    pause_bot: bool = True
+
+
+class RetentionUpdateRequest(BaseModel):
+    retention_days: int | None = Field(default=None, ge=1, le=3650)
 
 
 class ConversationDetail(ConversationOut):

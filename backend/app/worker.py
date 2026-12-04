@@ -33,7 +33,8 @@ from app.integrations import decrypt_integration_config
 from app.integrations.crm import deliver_webhook
 from app.integrations.delivery import DeliveryResult
 from app.integrations.email import send_email_detailed
-from app.models import Chatbot, Conversation, Integration, IntegrationCall, KnowledgeDocument
+from app.models import Chatbot, Conversation, Integration, IntegrationCall, KnowledgeDocument, Tenant
+from app.services.notifications import dispatch_webhook_event
 from app.models.job import Job
 from app.services.notifications import dispatch_webhook_event
 
@@ -327,6 +328,18 @@ def sweep_due_knowledge_syncs(limit: int = 20) -> int:
     return enqueued
 
 
+def sweep_retention_purge() -> int:
+    """Purge expired conversations for tenants with retention_days configured."""
+    from app.api.routes.gdpr import purge_tenant_retention
+
+    purged = 0
+    with SessionLocal() as db:
+        tenants = list(db.scalars(select(Tenant).where(Tenant.retention_days.is_not(None))).all())
+        for tenant in tenants:
+            purged += purge_tenant_retention(db, tenant)
+    return purged
+
+
 # Register all standard job handlers
 register_handler("url_crawl", handle_url_crawl)
 register_handler("file_ingestion", handle_file_ingestion)
@@ -360,6 +373,7 @@ def run_worker_loop() -> None:
                     sweep_due_jobs(process_directly_if_no_redis=True)
                     sweep_idle_conversations()
                     sweep_due_knowledge_syncs()
+                    sweep_retention_purge()
                 except Exception:
                     logger.exception("Sweeper iteration failed")
             if not did_work and running:

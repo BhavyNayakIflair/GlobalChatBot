@@ -105,6 +105,12 @@ export function createChatApi({ apiUrl, botKey }) {
       return (await requestWidget(`/conversations/${conversationId}?${qs}`)).json()
     },
 
+    async pollEvents(conversationId, visitorId, afterId = null, waitSeconds = 0) {
+      const qs = new URLSearchParams({ visitor_id: visitorId, wait_seconds: String(waitSeconds) })
+      if (afterId) qs.set('after_id', afterId)
+      return (await requestWidget(`/conversations/${conversationId}/events?${qs}`)).json()
+    },
+
     async submitFeedback(messageId, visitorId, rating, comment = '') {
       return (
         await requestWidget(`/messages/${encodeURIComponent(messageId)}/feedback`, {

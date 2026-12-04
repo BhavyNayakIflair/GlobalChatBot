@@ -13,6 +13,7 @@ class Tenant(IdMixin, TimestampMixin, Base):
     plan: Mapped[str] = mapped_column(String(30), default="pro")  # free | pro | enterprise
     monthly_token_quota: Mapped[int] = mapped_column(default=1_000_000)
     daily_message_quota: Mapped[int] = mapped_column(default=1_000)
+    retention_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     users: Mapped[list["User"]] = relationship(back_populates="tenant", cascade="all, delete-orphan")
 

@@ -13,7 +13,11 @@ class Conversation(IdMixin, TimestampMixin, Base):
     visitor_id: Mapped[str] = mapped_column(String(64), index=True)
     page_url: Mapped[str] = mapped_column(String(1000), default="")
     meta: Mapped[dict] = mapped_column(JSON, default=dict)  # user agent, referrer, custom visitor data
-    status: Mapped[str] = mapped_column(String(20), default="open")  # open | closed
+    status: Mapped[str] = mapped_column(String(20), default="open")  # open | pending | closed
+    assigned_user_id: Mapped[str | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    bot_paused: Mapped[bool] = mapped_column(Boolean, default=False)
 
     messages: Mapped[list["Message"]] = relationship(
         back_populates="conversation", cascade="all, delete-orphan", order_by="Message.created_at"

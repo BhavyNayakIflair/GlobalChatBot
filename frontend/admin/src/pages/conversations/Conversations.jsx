@@ -1,8 +1,20 @@
-import { ArrowLeft, Bot, CheckCircle2, MessageSquare, Search, ThumbsDown, ThumbsUp } from 'lucide-react'
+import {
+  ArrowLeft,
+  Bot,
+  CheckCircle2,
+  Download,
+  MessageSquare,
+  Pause,
+  Play,
+  Search,
+  Send,
+  ThumbsDown,
+  ThumbsUp,
+} from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { Empty, PageHeader } from '../../components/ui/index.jsx'
-import { chatbotApi, conversationApi } from '../../services/api'
+import { Alert, Empty, PageHeader } from '../../components/ui/index.jsx'
+import { chatbotApi, conversationApi, errorMessage, teamApi } from '../../services/api'
 import { formatDate } from '../../utils/format'
 
 export function BotFilter({ value, onChange }) {
@@ -24,6 +36,7 @@ export function BotFilter({ value, onChange }) {
 
 export default function Conversations() {
   const [chatbotId, setChatbotId] = useState('')
+  const [statusFilter, setStatusFilter] = useState('')
   const [rows, setRows] = useState(null)
   const [unanswered, setUnanswered] = useState([])
   const [view, setView] = useState('inbox')
@@ -42,15 +55,32 @@ export default function Conversations() {
 
   useEffect(() => {
     conversationApi
-      .list({ chatbot_id: chatbotId || undefined, limit: 100 })
+      .list({
+        chatbot_id: chatbotId || undefined,
+        status: statusFilter || undefined,
+        limit: 100,
+      })
       .then(setRows)
       .catch(() => setRows([]))
     loadUnanswered()
-  }, [chatbotId, loadUnanswered])
+  }, [chatbotId, statusFilter, loadUnanswered])
 
   async function resolveQuestion(item) {
     await conversationApi.resolveUnanswered(item.id, true)
     loadUnanswered()
+  }
+
+  async function exportCsv() {
+    const blob = await conversationApi.exportConversations({
+      chatbot_id: chatbotId || undefined,
+      status: statusFilter || undefined,
+    })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = 'conversations.csv'
+    a.click()
+    URL.revokeObjectURL(url)
   }
 
   const filtered = (rows || []).filter(
@@ -61,10 +91,32 @@ export default function Conversations() {
     <>
       <PageHeader
         title="Conversations"
-        subtitle="Monitor every visitor conversation and review unanswered questions."
-        actions={<BotFilter value={chatbotId} onChange={setChatbotId} />}
+        subtitle="Monitor visitor chats, take over live conversations, and review unanswered questions."
+        actions={
+          <>
+            <BotFilter value={chatbotId} onChange={setChatbotId} />
+            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} style={{ maxWidth: 140 }}>
+              <option value="">All status</option>
+              <option value="open">Open</option>
+              <option value="pending">Pending</option>
+              <option value="closed">Closed</option>
+            </select>
+            <button type="button" className="btn" onClick={exportCsv}>
+              <Download size={15} /> Export CSV
+            </button>
+          </>
+        }
       />
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: 12,
+          flexWrap: 'wrap',
+          marginBottom: 14,
+        }}
+      >
         <div className="input-wrap" style={{ maxWidth: 340, flex: 1 }}>
           <Search className="input-prefix" size={15} />
           <input placeholder="Search conversations…" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -85,7 +137,9 @@ export default function Conversations() {
 
       {view === 'unanswered' ? (
         !chatbotId ? (
-          <Empty title="Select a chatbot">Choose a chatbot above to review its unanswered or negatively rated questions.</Empty>
+          <Empty title="Select a chatbot">
+            Choose a chatbot above to review its unanswered or negatively rated questions.
+          </Empty>
         ) : unanswered.length === 0 ? (
           <Empty title="No unanswered questions">All captured questions for this chatbot have been resolved.</Empty>
         ) : (
@@ -139,6 +193,14 @@ export default function Conversations() {
                 </div>
                 <div className="muted small" style={{ marginTop: 4 }}>
                   {c.message_count || 0} messages · {c.page_url || 'Unknown page'}
+                  <span className="badge" style={{ marginLeft: 7 }}>
+                    {c.status}
+                  </span>
+                  {c.bot_paused && (
+                    <span className="badge badge-green" style={{ marginLeft: 7 }}>
+                      human takeover
+                    </span>
+                  )}
                   {c.meta?.handoff && (
                     <span className="badge badge-amber" style={{ marginLeft: 7 }}>
                       handoff
@@ -157,9 +219,47 @@ export default function Conversations() {
 export function ConversationDetail() {
   const { id } = useParams()
   const [conversation, setConversation] = useState(null)
-  useEffect(() => {
+  const [teamUsers, setTeamUsers] = useState([])
+  const [reply, setReply] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  const load = useCallback(() => {
     conversationApi.get(id).then(setConversation).catch(() => setConversation(null))
   }, [id])
+
+  useEffect(() => {
+    load()
+    teamApi.users().then(setTeamUsers).catch(() => setTeamUsers([]))
+    const timer = window.setInterval(load, 4000)
+    return () => window.clearInterval(timer)
+  }, [load])
+
+  async function updateConv(patch) {
+    setError('')
+    try {
+      await conversationApi.update(id, patch)
+      load()
+    } catch (err) {
+      setError(errorMessage(err))
+    }
+  }
+
+  async function sendReply(e) {
+    e.preventDefault()
+    if (!reply.trim() || busy) return
+    setBusy(true)
+    setError('')
+    try {
+      await conversationApi.reply(id, { content: reply.trim(), pause_bot: true })
+      setReply('')
+      load()
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      setBusy(false)
+    }
+  }
 
   if (!conversation) {
     return (
@@ -179,13 +279,47 @@ export function ConversationDetail() {
         title="Conversation"
         subtitle={`Started ${formatDate(conversation.created_at)} · ${conversation.page_url || 'unknown page'}`}
         actions={
-          <span className="badge">
-            <MessageSquare size={13} />
-            {conversation.messages?.length || 0} messages
-          </span>
+          <>
+            <select
+              aria-label="Conversation status"
+              value={conversation.status}
+              onChange={(e) => updateConv({ status: e.target.value })}
+              style={{ maxWidth: 130 }}
+            >
+              <option value="open">open</option>
+              <option value="pending">pending</option>
+              <option value="closed">closed</option>
+            </select>
+            <select
+              aria-label="Assign teammate"
+              value={conversation.assigned_user_id || ''}
+              onChange={(e) => updateConv({ assigned_user_id: e.target.value || null })}
+              style={{ maxWidth: 190 }}
+            >
+              <option value="">Unassigned</option>
+              {teamUsers.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.full_name || u.email}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className={`btn ${conversation.bot_paused ? 'btn-primary' : ''}`}
+              onClick={() => updateConv({ bot_paused: !conversation.bot_paused })}
+            >
+              {conversation.bot_paused ? <Play size={14} /> : <Pause size={14} />}
+              {conversation.bot_paused ? 'Resume AI bot' : 'Take over (pause bot)'}
+            </button>
+            <span className="badge">
+              <MessageSquare size={13} />
+              {conversation.messages?.length || 0} messages
+            </span>
+          </>
         }
       />
-      <div className="card transcript" style={{ minHeight: 480 }}>
+      <Alert>{error}</Alert>
+      <div className="card transcript" style={{ minHeight: 420 }}>
         {conversation.messages
           .filter((m) => m.role === 'user' || m.role === 'assistant')
           .map((m) => (
@@ -194,6 +328,7 @@ export function ConversationDetail() {
               <div className="bubble-meta" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <span>
                   {formatDate(m.created_at)}
+                  {m.meta?.human_agent && ` · Human (${m.meta.agent_name || 'agent'})`}
                   {m.meta?.sources?.length > 0 && ` · sources: ${m.meta.sources.join(', ')}`}
                   {m.meta?.tools?.length > 0 && ` · actions: ${m.meta.tools.map((t) => t.name).join(', ')}`}
                 </span>
@@ -211,6 +346,30 @@ export function ConversationDetail() {
             </div>
           ))}
       </div>
+
+      <form
+        className="card"
+        style={{ marginTop: 12, display: 'flex', gap: 10, alignItems: 'flex-end' }}
+        onSubmit={sendReply}
+      >
+        <div className="grow">
+          <div className="muted small" style={{ marginBottom: 6 }}>
+            {conversation.bot_paused
+              ? 'AI is paused. Replies are delivered directly to the visitor.'
+              : 'Sending a reply will automatically pause the AI bot for live takeover.'}
+          </div>
+          <textarea
+            rows={2}
+            placeholder="Write a human agent reply to the visitor…"
+            value={reply}
+            onChange={(e) => setReply(e.target.value)}
+          />
+        </div>
+        <button className="btn btn-primary" disabled={busy || !reply.trim()}>
+          <Send size={15} /> {busy ? 'Sending…' : 'Send reply'}
+        </button>
+      </form>
+
       <section className="card" style={{ marginTop: 14 }}>
         <strong>Integration calls</strong>
         <div className="muted small" style={{ margin: '5px 0 12px' }}>

@@ -1,5 +1,6 @@
 """Unauthenticated endpoints called by the embeddable widget on customer websites."""
 
+import asyncio
 import json
 import ipaddress
 import logging
@@ -7,7 +8,7 @@ from datetime import datetime, timezone
 from urllib.parse import urlparse
 
 import httpx
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -17,13 +18,11 @@ from app.api.deps import DB
 from app.core.config import settings
 from app.core.widget_token import generate_widget_token, verify_widget_token
 
-# ... (keep existing imports above)
-
 from app.core.database import SessionLocal
 from app.core.rate_limit import limiter
-from app.models import Chatbot, Conversation, Message, UnansweredQuestion
+from app.models import Chatbot, Conversation, Integration, Message, UnansweredQuestion
 from app.schemas import ChatRequest, ChatResponse, MessageFeedbackRequest, MessageOut, WidgetConfig
-from app.services.notifications import notify_conversation_started
+from app.services.notifications import notify_conversation_started, notify_message_created
 from app.services.usage import PoliteLimitError, check_tenant_quota
 
 router = APIRouter(prefix="/public", tags=["public widget"])
@@ -199,7 +198,7 @@ def conversation_history(public_key: str, conversation_id: str, visitor_id: str,
             id=m.id,
             role=m.role,
             content=m.content,
-            meta={},
+            meta={"human_agent": True, "agent_name": (m.meta or {}).get("agent_name", "")} if (m.meta or {}).get("human_agent") else {},
             feedback_rating=m.feedback_rating,
             feedback_comment=m.feedback_comment or "",
             created_at=m.created_at,
@@ -210,6 +209,64 @@ def conversation_history(public_key: str, conversation_id: str, visitor_id: str,
             .order_by(Message.created_at)
         )
     ]
+
+
+@router.get("/chatbots/{public_key}/conversations/{conversation_id}/events")
+async def conversation_events(
+    public_key: str,
+    conversation_id: str,
+    visitor_id: str,
+    request: Request,
+    db: DB,
+    after_id: str | None = None,
+    wait_seconds: int = Query(0, ge=0, le=15),
+):
+    """Poll/long-poll for new human-agent replies and takeover state on a conversation."""
+    chatbot = load_public_chatbot(db, public_key, request)
+    _require_widget_token(request, chatbot)
+
+    conversation = db.get(Conversation, conversation_id)
+    if not conversation or conversation.chatbot_id != chatbot.id or conversation.visitor_id != visitor_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Conversation not found")
+
+    def _fetch_after() -> tuple[Conversation, list[Message]]:
+        with SessionLocal() as s:
+            conv = s.get(Conversation, conversation_id)
+            rows = list(
+                s.scalars(
+                    select(Message)
+                    .where(Message.conversation_id == conversation_id, Message.role.in_(["user", "assistant"]))
+                    .order_by(Message.created_at.asc())
+                ).all()
+            )
+            if after_id:
+                idx = next((i for i, m in enumerate(rows) if m.id == after_id), None)
+                if idx is not None:
+                    rows = rows[idx + 1 :]
+            return conv, rows
+
+    conv, rows = _fetch_after()
+    deadline = asyncio.get_running_loop().time() + wait_seconds
+    while wait_seconds > 0 and not rows and asyncio.get_running_loop().time() < deadline:
+        await asyncio.sleep(0.5)
+        conv, rows = _fetch_after()
+
+    return {
+        "bot_paused": bool(conv.bot_paused) if conv else False,
+        "status": conv.status if conv else "open",
+        "messages": [
+            MessageOut(
+                id=m.id,
+                role=m.role,
+                content=m.content,
+                meta={"human_agent": True, "agent_name": (m.meta or {}).get("agent_name", "")} if (m.meta or {}).get("human_agent") else {},
+                feedback_rating=m.feedback_rating,
+                feedback_comment=m.feedback_comment or "",
+                created_at=m.created_at,
+            )
+            for m in rows
+        ],
+    }
 
 
 @router.post("/chatbots/{public_key}/messages/{message_id}/feedback")
@@ -278,6 +335,16 @@ async def chat(public_key: str, body: ChatRequest, request: Request, db: DB):
     text = _check_message(body, request, chatbot)
     _verify_turnstile(body, request)
     conversation = _get_or_create_conversation(db, chatbot, body, request)
+    if conversation.bot_paused:
+        user_msg = Message(conversation_id=conversation.id, role="user", content=text)
+        db.add(user_msg)
+        conversation.updated_at = datetime.now(timezone.utc)
+        db.commit()
+        integrations = list(db.scalars(select(Integration).where(Integration.chatbot_id == chatbot.id)).all())
+        notify_message_created(db, chatbot, conversation, integrations, user_msg)
+        db.commit()
+        return ChatResponse(conversation_id=conversation.id, message_id=user_msg.id, reply="", sources=[])
+
     reply, done = "", {}
     async for event in ChatEngine(db, chatbot, conversation).astream_reply(text):
         if event["type"] == "delta":
@@ -307,7 +374,18 @@ async def chat_stream(public_key: str, body: ChatRequest, request: Request, db: 
         with SessionLocal() as session:
             bot = session.get(Chatbot, chatbot_id)
             conv = session.get(Conversation, conversation_id)
-            yield _sse({"type": "start", "conversation_id": conversation_id})
+            yield _sse({"type": "start", "conversation_id": conversation_id, "bot_paused": bool(conv.bot_paused)})
+            if conv.bot_paused:
+                user_msg = Message(conversation_id=conv.id, role="user", content=text)
+                session.add(user_msg)
+                conv.updated_at = datetime.now(timezone.utc)
+                session.commit()
+                integrations = list(session.scalars(select(Integration).where(Integration.chatbot_id == bot.id)).all())
+                notify_message_created(session, bot, conv, integrations, user_msg)
+                session.commit()
+                yield _sse({"type": "paused", "bot_paused": True})
+                yield _sse({"type": "done", "message_id": user_msg.id, "sources": [], "bot_paused": True})
+                return
             async for event in ChatEngine(session, bot, conv).astream_reply(text):
                 yield _sse(event)
 

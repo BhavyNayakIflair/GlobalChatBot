@@ -157,14 +157,27 @@ export const jobsApi = {
 export const conversationApi = {
   list: (params) => data(api.get('/conversations', { params })),
   get: (id) => data(api.get(`/conversations/${id}`)),
+  update: (id, body) => data(api.patch(`/conversations/${id}`, body)),
+  reply: (id, body) => data(api.post(`/conversations/${id}/reply`, body)),
+  exportConversations: (params) => data(api.get('/conversations/export', { params, responseType: 'blob' })),
   leads: (params) => data(api.get('/leads', { params })),
   exportLeads: (params) => data(api.get('/leads/export', { params, responseType: 'blob' })),
   stats: () => data(api.get('/dashboard/stats')),
-  analytics: (days) => data(api.get('/dashboard/analytics', { params: { days } })),
+  analytics: (days, chatbotId) =>
+    data(api.get('/dashboard/analytics', { params: { days, chatbot_id: chatbotId || undefined } })),
   integrationCalls: (params) => data(api.get('/integration-calls', { params })),
   feedback: (botId, params) => data(api.get(`/chatbots/${botId}/feedback`, { params })),
   unanswered: (botId, params) => data(api.get(`/chatbots/${botId}/unanswered`, { params })),
   resolveUnanswered: (id, resolved = true) => data(api.patch(`/unanswered/${id}`, { resolved })),
+}
+
+export const gdprApi = {
+  exportData: () => data(api.get('/gdpr/export')),
+  deleteVisitor: (visitorId) => data(api.delete(`/gdpr/visitors/${encodeURIComponent(visitorId)}`)),
+  getRetention: () => data(api.get('/gdpr/retention')),
+  updateRetention: (retention_days) => data(api.patch('/gdpr/retention', { retention_days })),
+  purge: () => data(api.post('/gdpr/purge')),
+  deleteTenant: () => data(api.delete('/gdpr/tenant', { params: { confirm: 'DELETE' } })),
 }
 
 export default api

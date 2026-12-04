@@ -5,7 +5,7 @@ import MessageList from './MessageList'
 export default function ChatWindow({ chat, onClose }) {
   const windowRef=useRef(null)
   useEffect(()=>{const el=windowRef.current;const first=el?.querySelector('button,textarea');first?.focus();const onKey=e=>{if(e.key==='Escape')onClose()};window.addEventListener('keydown',onKey);return()=>window.removeEventListener('keydown',onKey)},[onClose])
-  const { config, error, messages, isSending, activity, sendMessage, sendFeedback, resetConversation } = chat
+  const { config, error, messages, isSending, botPaused, activity, sendMessage, sendFeedback, resetConversation } = chat
   const avatar = config?.theme?.avatar_url
   const avatarEmoji = config?.theme?.avatar_emoji
 
@@ -21,7 +21,7 @@ export default function ChatWindow({ chat, onClose }) {
         )}
         <div className="gcb-title">
           <strong>{config?.name || 'Chat'}</strong>
-          <span>{error ? 'Offline' : 'Typically replies instantly'}</span>
+          <span>{error ? 'Offline' : botPaused ? 'Connected with a team member' : 'Typically replies instantly'}</span>
         </div>
         <button type="button" className="gcb-icon-btn" onClick={resetConversation} title="Start a new conversation" aria-label="New conversation">
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
