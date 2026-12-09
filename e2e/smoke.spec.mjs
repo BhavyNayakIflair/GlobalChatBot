@@ -57,8 +57,10 @@ async function main() {
     await page.waitForSelector('[role="status"]', { timeout: 10000 })
 
     // 5. Open demo page and chat via Shadow DOM widget
-    await page.goto(`${ADMIN_URL}/chatbots/${botId}?tab=install`)
-    const demoHref = await page.getAttribute('a:has-text("Open test page")', 'href')
+    await page.click('button:has-text("Install & test")')
+    const demoLink = page.locator('a:has-text("Open test page")[href^="http"]')
+    await demoLink.waitFor({ timeout: 15000 })
+    const demoHref = await demoLink.getAttribute('href')
     assert.ok(demoHref, 'Expected demo link')
 
     const widgetPage = await context.newPage()
