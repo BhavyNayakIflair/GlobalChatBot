@@ -65,7 +65,9 @@ async function main() {
 
     const widgetPage = await context.newPage()
     await widgetPage.goto(demoHref.startsWith('http') ? demoHref : `${API_URL}${demoHref}`)
-    await widgetPage.waitForSelector('#global-chatbot-widget', { timeout: 10000 })
+    // The host element is a zero-size wrapper (children are position:fixed inside Shadow DOM),
+    // so wait for the visible launcher inside the shadow root instead. Playwright pierces open shadow roots.
+    await widgetPage.waitForSelector('#global-chatbot-widget .gcb-launcher', { state: 'visible', timeout: 10000 })
 
     // Open widget launcher inside Shadow DOM and ask a question
     await widgetPage.evaluate(() => {
