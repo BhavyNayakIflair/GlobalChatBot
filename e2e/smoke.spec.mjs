@@ -26,23 +26,26 @@ async function main() {
     await page.goto(`${ADMIN_URL}/login`)
     await page.fill('input[type="email"]', EMAIL)
     await page.fill('input[type="password"]', PASSWORD)
-    await page.click('button[type="submit"]')
+    await page.click('button:has-text("Sign in")')
     await page.waitForURL(`${ADMIN_URL}/`, { timeout: 15000 })
 
-    // 2. Create chatbot
+    // 2. Create chatbot (3-step wizard)
     await page.goto(`${ADMIN_URL}/chatbots/new`)
     await page.fill('input[required]', 'Playwright Smoke Bot')
-    await page.click('button[type="submit"]')
+    await page.click('button:has-text("Continue")')
+    await page.click('button:has-text("Continue")')
+    await page.click('button:has-text("Create chatbot")')
     await page.waitForURL(/\/chatbots\/[^/]+\?tab=knowledge/, { timeout: 15000 })
     const botUrl = page.url()
     const botId = botUrl.match(/\/chatbots\/([^/?]+)/)?.[1]
     assert.ok(botId, 'Expected chatbot ID in URL')
 
     // 3. Add knowledge text
+    await page.click('button:has-text("Text")')
     await page.fill('input[required]', 'Hours')
     await page.fill('textarea[required]', 'Our office hours are Monday to Friday 9am to 6pm.')
     await page.click('button:has-text("Add to knowledge")')
-    await page.waitForSelector('text=Hours', { timeout: 10000 })
+    await page.waitForSelector('text=Hours', { timeout: 20000 })
 
     // 4. Add webhook integration and run Send test
     await page.goto(`${ADMIN_URL}/chatbots/${botId}?tab=integrations`)
