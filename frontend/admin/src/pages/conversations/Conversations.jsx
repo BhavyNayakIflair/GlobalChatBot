@@ -54,16 +54,33 @@ export default function Conversations() {
   }, [chatbotId])
 
   useEffect(() => {
+    let active = true
     conversationApi
       .list({
         chatbot_id: chatbotId || undefined,
         status: statusFilter || undefined,
         limit: 100,
       })
-      .then(setRows)
-      .catch(() => setRows([]))
-    loadUnanswered()
-  }, [chatbotId, statusFilter, loadUnanswered])
+      .then((data) => {
+        if (active) setRows(data)
+      })
+      .catch(() => {
+        if (active) setRows([])
+      })
+    const unansweredReq = chatbotId
+      ? conversationApi.unanswered(chatbotId, { resolved: false, limit: 50 })
+      : Promise.resolve([])
+    unansweredReq
+      .then((items) => {
+        if (active) setUnanswered(items)
+      })
+      .catch(() => {
+        if (active) setUnanswered([])
+      })
+    return () => {
+      active = false
+    }
+  }, [chatbotId, statusFilter])
 
   async function resolveQuestion(item) {
     await conversationApi.resolveUnanswered(item.id, true)

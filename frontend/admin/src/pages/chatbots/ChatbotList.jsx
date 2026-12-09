@@ -23,8 +23,22 @@ export default function ChatbotList() {
   }, [])
 
   useEffect(() => {
-    loadChatbots()
-  }, [loadChatbots])
+    let active = true
+    chatbotApi
+      .list()
+      .then((result) => {
+        if (!active) return
+        if (!Array.isArray(result)) throw new Error('The chatbot list response was not a list.')
+        setError('')
+        setBots(result)
+      })
+      .catch((loadError) => {
+        if (active) setError(errorMessage(loadError))
+      })
+    return () => {
+      active = false
+    }
+  }, [])
 
   const filtered = useMemo(
     () => (bots || []).filter((bot) => (bot.name || '').toLowerCase().includes(query.toLowerCase())),

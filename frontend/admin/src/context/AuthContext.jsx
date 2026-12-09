@@ -19,8 +19,23 @@ export function AuthProvider({ children }) {
   }, [])
 
   useEffect(() => {
-    loadUser()
-  }, [loadUser])
+    let active = true
+    tokenStore.clear()
+    authApi
+      .me()
+      .then((me) => {
+        if (active) setUser(me)
+      })
+      .catch(() => {
+        if (active) setUser(null)
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [])
 
   const value = useMemo(
     () => ({
