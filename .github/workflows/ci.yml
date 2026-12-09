@@ -51,6 +51,12 @@ jobs:
           DATABASE_URL: postgresql+psycopg://chatbot_user:test_password@localhost:5432/chatbot_test
           SECRET_KEY: ci-test-secret-key-at-least-32-chars-long
         run: alembic upgrade head
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Build embeddable widget bundle for backend tests
+        working-directory: frontend/widget
+        run: npm ci && npm run build
       - name: Run pytest with >= 80% coverage gate
         env:
           REDIS_URL: redis://localhost:6379/0
