@@ -60,11 +60,11 @@ def test_readyz_status_and_prometheus_metrics_endpoint(client, monkeypatch):
     # When Redis is configured and down, /readyz returns 503
     import redis
 
-    def _broken_redis(*_args, **_kwargs):
+    def _broken_redis():
         raise redis.ConnectionError("redis unreachable")
 
     monkeypatch.setattr(app_main, "_resolved_redis_url", lambda: "redis://localhost:6379/0")
-    monkeypatch.setattr(redis.Redis, "from_url", staticmethod(_broken_redis))
+    monkeypatch.setattr(app_main, "get_redis", _broken_redis)
     not_ready = client.get("/readyz")
     assert not_ready.status_code == 503
     assert "error:" in not_ready.json()["checks"]["redis"]
