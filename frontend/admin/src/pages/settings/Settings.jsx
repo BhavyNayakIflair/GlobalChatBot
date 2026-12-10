@@ -2,12 +2,14 @@ import { Building2, CreditCard, Download, ExternalLink, ScrollText, ShieldCheck,
 import { useCallback, useEffect, useState } from 'react'
 import { Alert, CopyButton, Field, PageHeader } from '../../components/ui/index.jsx'
 import { useAuth } from '../../context/AuthContext'
+import { getAdminStrings } from '../../i18n/strings'
 import { API_URL, auditApi, authApi, billingApi, errorMessage, gdprApi, teamApi } from '../../services/api'
 import { formatDate } from '../../utils/format'
 
 export default function Settings() {
   const { user } = useAuth()
-  const [tab, setTab] = useState('Profile')
+  const strings = getAdminStrings()
+  const [tab, setTab] = useState(strings.settings.tabs.profile)
   const [billingEnabled, setBillingEnabled] = useState(false)
   const canViewAudit = user?.role === 'owner' || user?.role === 'admin'
 
@@ -25,17 +27,17 @@ export default function Settings() {
   }, [])
 
   const tabs = [
-    ['Profile', User],
-    ['Workspace', Building2],
-    ['Team', Users],
-    ['Security', ShieldCheck],
-    ...(billingEnabled ? [['Billing', CreditCard]] : []),
-    ...(canViewAudit ? [['Audit log', ScrollText]] : []),
+    [strings.settings.tabs.profile, User],
+    [strings.settings.tabs.workspace, Building2],
+    [strings.settings.tabs.team, Users],
+    [strings.settings.tabs.security, ShieldCheck],
+    ...(billingEnabled ? [[strings.settings.tabs.billing, CreditCard]] : []),
+    ...(canViewAudit ? [[strings.settings.tabs.audit, ScrollText]] : []),
   ]
 
   return (
     <>
-      <PageHeader title="Settings" subtitle="Workspace account, team roles, and security controls." />
+      <PageHeader title={strings.settings.title} subtitle={strings.settings.subtitle} />
       <div style={{ display: 'grid', gridTemplateColumns: '220px minmax(0,1fr)', gap: 14 }}>
         <div className="card" style={{ padding: 8, height: 'fit-content' }}>
           {tabs.map(([label, Icon]) => (

@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react'
 import ChatButton from './components/ChatButton'
 import ChatWindow from './components/ChatWindow'
 import { useChat } from './hooks/useChat'
+import { DEFAULT_LOCALE, getWidgetStrings } from './i18n/strings'
 import { store } from './utils/config'
 
 /** `controller` lets the host page drive the widget through window.GlobalChatbot. */
-export default function Widget({ apiUrl, botKey, openOnLoad, position, controller }) {
+export default function Widget({ apiUrl, botKey, openOnLoad, position, locale: propLocale, controller }) {
   const openKey = `gcb_open_${botKey}`
   const [isOpen, setIsOpen] = useState(openOnLoad || store.get(openKey) === '1')
   const chat = useChat({ apiUrl, botKey })
@@ -29,6 +30,8 @@ export default function Widget({ apiUrl, botKey, openOnLoad, position, controlle
   }, [controller, sendMessage, resetConversation])
 
   const theme = chat.config?.theme || {}
+  const locale = propLocale || theme.locale || DEFAULT_LOCALE
+  const strings = getWidgetStrings(locale)
   const side = position || theme.position || 'right'
   const dark =
     theme.color_scheme === 'dark' ||
@@ -39,9 +42,9 @@ export default function Widget({ apiUrl, botKey, openOnLoad, position, controlle
   }
 
   return (
-    <div className={`gcb-root gcb-root--${side === 'left' ? 'left' : 'right'}${dark ? ' gcb-root--dark' : ''}`} style={style}>
-      {isOpen && <ChatWindow chat={chat} onClose={() => setIsOpen(false)} />}
-      <ChatButton isOpen={isOpen} onClick={() => setIsOpen((v) => !v)} label={theme.launcher_text} />
+    <div lang={locale} className={`gcb-root gcb-root--${side === 'left' ? 'left' : 'right'}${dark ? ' gcb-root--dark' : ''}`} style={style}>
+      {isOpen && <ChatWindow chat={chat} strings={strings} onClose={() => setIsOpen(false)} />}
+      <ChatButton isOpen={isOpen} onClick={() => setIsOpen((v) => !v)} label={theme.launcher_text} strings={strings} />
     </div>
   )
 }

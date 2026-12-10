@@ -17,6 +17,7 @@ export function readScriptConfig() {
     apiUrl: apiUrl.replace(/\/$/, ''),
     openOnLoad: ds.open === 'true',
     position: ds.position,
+    locale: ds.locale || '',
   }
 }
 

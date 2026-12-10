@@ -93,7 +93,8 @@ describe('Widget & chatApi', () => {
     vi.stubGlobal('fetch', fetchMock)
 
     const controller = { bind: vi.fn() }
-    render(<Widget apiUrl="http://localhost:8000" botKey="cb_test" openOnLoad controller={controller} />)
+    const { container } = render(<Widget apiUrl="http://localhost:8000" botKey="cb_test" openOnLoad locale="en" controller={controller} />)
+    expect(container.querySelector('.gcb-root')).toHaveAttribute('lang', 'en')
 
     await screen.findByText('Welcome!')
     fireEvent.click(screen.getByText('Pricing?'))

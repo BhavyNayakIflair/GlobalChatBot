@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
+import { getWidgetStrings } from '../i18n/strings'
 import TypingIndicator from './TypingIndicator'
 
 const LINK_OR_URL_RE = /(\[[^\]]+\]\([^)]+\)|https?:\/\/[^\s)]+[^\s).,!?])/g
@@ -139,7 +140,8 @@ function AnimatedReply({ text, animation }) {
   )
 }
 
-export default function MessageList({ messages, welcome, activity, textAnimation = 'stream', suggestions, onSuggestion, onFeedback }) {
+export default function MessageList({ messages, welcome, activity, textAnimation = 'stream', suggestions, onSuggestion, onFeedback, strings: providedStrings }) {
+  const strings = providedStrings || getWidgetStrings()
   const endRef = useRef(null)
   const [selectedSource, setSelectedSource] = useState(null)
   useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }) }, [messages, activity])
@@ -188,7 +190,7 @@ export default function MessageList({ messages, welcome, activity, textAnimation
                   })}
                 </div>
                 {selectedSource?.key?.startsWith(`${message.id}-`) && (
-                  <div className="gcb-source-detail" role="region" aria-label="Source citation">
+                  <div className="gcb-source-detail" role="region" aria-label={strings.sourceCitationLabel}>
                     <strong>{selectedSource.label}</strong>
                     {selectedSource.detail && selectedSource.detail !== selectedSource.label && (
                       <div className="gcb-source-meta">{selectedSource.detail}</div>
@@ -203,8 +205,8 @@ export default function MessageList({ messages, welcome, activity, textAnimation
                   type="button"
                   className="gcb-msg-copy"
                   onClick={() => navigator.clipboard?.writeText(message.content)}
-                  aria-label="Copy message"
-                  title="Copy"
+                  aria-label={strings.copyMessageLabel}
+                  title={strings.copyMessageTitle}
                 >
                   ⧉
                 </button>
@@ -214,9 +216,9 @@ export default function MessageList({ messages, welcome, activity, textAnimation
                       type="button"
                       className={`gcb-msg-fb ${message.feedback_rating === 'up' ? 'active' : ''}`}
                       onClick={() => onFeedback(message.id, 'up')}
-                      aria-label="Helpful"
+                      aria-label={strings.helpfulLabel}
                       aria-pressed={message.feedback_rating === 'up'}
-                      title="Helpful"
+                      title={strings.helpfulLabel}
                     >
                       👍
                     </button>
@@ -224,9 +226,9 @@ export default function MessageList({ messages, welcome, activity, textAnimation
                       type="button"
                       className={`gcb-msg-fb ${message.feedback_rating === 'down' ? 'active' : ''}`}
                       onClick={() => onFeedback(message.id, 'down')}
-                      aria-label="Not helpful"
+                      aria-label={strings.notHelpfulLabel}
                       aria-pressed={message.feedback_rating === 'down'}
-                      title="Not helpful"
+                      title={strings.notHelpfulLabel}
                     >
                       👎
                     </button>

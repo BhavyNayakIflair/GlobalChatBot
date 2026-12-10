@@ -1,10 +1,13 @@
-export default function ChatButton({ isOpen, onClick, label }) {
+import { getWidgetStrings } from '../i18n/strings'
+
+export default function ChatButton({ isOpen, onClick, label, strings: providedStrings }) {
+  const strings = providedStrings || getWidgetStrings()
   return (
     <button
       type="button"
       className={`gcb-launcher${label && !isOpen ? ' gcb-launcher--label' : ''}`}
       onClick={onClick}
-      aria-label={isOpen ? 'Close chat' : 'Open chat'}
+      aria-label={isOpen ? strings.closeChatLabel : strings.openChatLabel}
     >
       {isOpen ? (
         <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
