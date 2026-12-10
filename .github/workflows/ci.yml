@@ -64,7 +64,9 @@ jobs:
       - name: Run golden RAG evaluation
         run: python -m scripts.eval_rag --min-hit-rate 0.9 --min-answer-rate 0.9
       - name: Audit Python dependencies
-        run: pip-audit -r requirements.txt || true
+        # PYSEC-2026-4298 (python-jose) and PYSEC-2026-1325 (ecdsa) have no upstream fix versions;
+        # app uses HS256 via cryptography rather than ECDSA. Fail CI on any other vulnerability.
+        run: pip-audit -r requirements.txt --ignore-vuln PYSEC-2026-4298 --ignore-vuln PYSEC-2026-1325
 
   frontend:
     runs-on: ubuntu-latest
