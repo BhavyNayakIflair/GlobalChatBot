@@ -130,3 +130,84 @@ def test_billing_plan_limits_enforced_when_enabled(client, monkeypatch):
 
     invite = client.post("/api/team/invites", headers=headers, json={"email": "teammate@example.com", "role": "member"})
     assert invite.status_code == 402
+
+
+def test_billing_subscription_updated_payment_failed_and_stripe_http(client, monkeypatch):
+    from unittest.mock import MagicMock
+    import httpx
+    from app.services.billing import StripeGateway, enforce_knowledge_limit
+
+    monkeypatch.setattr(settings, "billing_enabled", True)
+    monkeypatch.setattr(settings, "stripe_secret_key", "sk_test_http")
+    monkeypatch.setattr(settings, "stripe_webhook_secret", "whsec_http")
+    monkeypatch.setattr(settings, "stripe_price_pro", "price_pro_x")
+    monkeypatch.setattr(settings, "stripe_price_business", "price_biz_x")
+
+    headers = register(client, email="subupd@example.com")
+    with SessionLocal() as db:
+        tenant = db.query(Tenant).first()
+        tenant.stripe_customer_id = "cus_http"
+        tenant.stripe_subscription_id = "sub_http"
+        apply_plan_to_tenant(db, tenant, "free", subscription_status="inactive")
+        tenant_id = tenant.id
+
+        # Knowledge limit enforcement (5 MB on free plan)
+        import pytest
+        from fastapi import HTTPException
+        with pytest.raises(HTTPException) as exc:
+            enforce_knowledge_limit(db, tenant, 6 * 1024 * 1024)
+        assert exc.value.status_code == 402
+
+    # Mock StripeGateway HTTP calls
+    def _mock_post(self, url, **kwargs):
+        resp = MagicMock(spec=httpx.Response)
+        resp.status_code = 200
+        resp.json.return_value = {"url": "https://stripe.example/session"}
+        return resp
+
+    monkeypatch.setattr(httpx.Client, "post", _mock_post)
+    gw = StripeGateway()
+    with SessionLocal() as db:
+        t = db.get(Tenant, tenant_id)
+        assert gw.create_checkout_session(tenant=t, plan="business", user_email="subupd@example.com").startswith("https://")
+        assert gw.create_portal_session(tenant=t).startswith("https://")
+
+    # customer.subscription.updated -> business
+    ev_upd = json.dumps(
+        {
+            "id": "evt_upd_1",
+            "type": "customer.subscription.updated",
+            "data": {
+                "object": {
+                    "id": "sub_http",
+                    "customer": "cus_http",
+                    "status": "active",
+                    "items": {"data": [{"price": {"id": "price_biz_x"}}]},
+                }
+            },
+        }
+    ).encode("utf-8")
+    r_upd = client.post(
+        "/api/billing/webhook",
+        content=ev_upd,
+        headers={"Stripe-Signature": _sign_stripe(ev_upd, "whsec_http")},
+    )
+    assert r_upd.status_code == 200
+    assert client.get("/api/billing/status", headers=headers).json()["plan"] == "business"
+
+    # invoice.payment_failed with next_payment_attempt=None -> downgrades to free
+    ev_fail = json.dumps(
+        {
+            "id": "evt_fail_1",
+            "type": "invoice.payment_failed",
+            "data": {"object": {"id": "in_1", "customer": "cus_http", "attempt_count": 3, "next_payment_attempt": None}},
+        }
+    ).encode("utf-8")
+    r_fail = client.post(
+        "/api/billing/webhook",
+        content=ev_fail,
+        headers={"Stripe-Signature": _sign_stripe(ev_fail, "whsec_http")},
+    )
+    assert r_fail.status_code == 200
+    st = client.get("/api/billing/status", headers=headers).json()
+    assert st["plan"] == "free" and st["subscription_status"] == "past_due"
