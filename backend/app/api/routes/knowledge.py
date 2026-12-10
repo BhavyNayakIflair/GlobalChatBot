@@ -19,6 +19,7 @@ from app.schemas import (
     KnowledgeTextCreate,
     KnowledgeUrlCreate,
 )
+from app.services.billing import enforce_knowledge_limit
 
 router = APIRouter(prefix="/chatbots/{chatbot_id}/knowledge", tags=["knowledge"])
 
@@ -70,6 +71,7 @@ def add_text(
     db: DB,
     user: User = Depends(require_role("owner", "admin")),
 ):
+    enforce_knowledge_limit(db, user.tenant, len(body.content.encode("utf-8")))
     doc = add_document(db, chatbot.id, body.title, body.content)
     return _out(doc, len(doc.chunks))
 
@@ -116,6 +118,7 @@ async def add_file(
             status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
             f"File larger than {max_bytes // (1024 * 1024)} MB",
         )
+    enforce_knowledge_limit(db, user.tenant, len(raw))
     try:
         text, extraction_meta = extract_document_text(name, raw)
     except FileValidationError as exc:

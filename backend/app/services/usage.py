@@ -131,3 +131,19 @@ def check_tenant_quota(db: Session, tenant_id: str, chatbot_id: str | None = Non
             "This chat has reached its monthly usage limit. Please try again later.",
             code="quota_exceeded",
         )
+
+    if settings.billing_enabled:
+        from app.services.billing import get_plan_limits
+
+        limits = get_plan_limits(tenant.plan)
+        monthly_messages = db.scalar(
+            select(func.count(UsageLog.id)).where(
+                UsageLog.tenant_id == tenant_id,
+                UsageLog.created_at >= start_of_month,
+            )
+        ) or 0
+        if monthly_messages >= limits["messages_per_month"]:
+            raise PoliteLimitError(
+                "This workspace has reached its monthly plan message limit. Please try again later.",
+                code="quota_exceeded",
+            )

@@ -1,20 +1,35 @@
-import { Building2, Download, ExternalLink, ScrollText, ShieldCheck, Trash2, User, UserPlus, Users } from 'lucide-react'
+import { Building2, CreditCard, Download, ExternalLink, ScrollText, ShieldCheck, Trash2, User, UserPlus, Users } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { Alert, CopyButton, Field, PageHeader } from '../../components/ui/index.jsx'
 import { useAuth } from '../../context/AuthContext'
-import { API_URL, auditApi, authApi, errorMessage, gdprApi, teamApi } from '../../services/api'
+import { API_URL, auditApi, authApi, billingApi, errorMessage, gdprApi, teamApi } from '../../services/api'
 import { formatDate } from '../../utils/format'
 
 export default function Settings() {
   const { user } = useAuth()
   const [tab, setTab] = useState('Profile')
+  const [billingEnabled, setBillingEnabled] = useState(false)
   const canViewAudit = user?.role === 'owner' || user?.role === 'admin'
+
+  useEffect(() => {
+    let active = true
+    billingApi
+      .status()
+      .then((res) => {
+        if (active) setBillingEnabled(!!res?.billing_enabled)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [])
 
   const tabs = [
     ['Profile', User],
     ['Workspace', Building2],
     ['Team', Users],
     ['Security', ShieldCheck],
+    ...(billingEnabled ? [['Billing', CreditCard]] : []),
     ...(canViewAudit ? [['Audit log', ScrollText]] : []),
   ]
 
@@ -51,6 +66,7 @@ export default function Settings() {
           {tab === 'Workspace' && <WorkspaceTab user={user} />}
           {tab === 'Team' && <TeamTab user={user} />}
           {tab === 'Security' && <SecurityTab />}
+          {tab === 'Billing' && billingEnabled && <BillingTab user={user} />}
           {tab === 'Audit log' && canViewAudit && <AuditLogTab />}
         </div>
       </div>
@@ -471,6 +487,115 @@ function AuditLogTab() {
             )}
           </tbody>
         </table>
+      </div>
+    </div>
+  )
+}
+
+function BillingTab({ user }) {
+  const [data, setData] = useState(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState('')
+  const canManage = user?.role === 'owner' || user?.role === 'admin'
+
+  useEffect(() => {
+    let active = true
+    billingApi
+      .status()
+      .then((res) => {
+        if (active) setData(res)
+      })
+      .catch((err) => {
+        if (active) setError(errorMessage(err))
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  async function startCheckout(plan) {
+    setBusy(plan)
+    setError('')
+    try {
+      const { url } = await billingApi.checkout(plan)
+      if (url) window.location.assign(url)
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      setBusy('')
+    }
+  }
+
+  async function openPortal() {
+    setBusy('portal')
+    setError('')
+    try {
+      const { url } = await billingApi.portal()
+      if (url) window.location.assign(url)
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      setBusy('')
+    }
+  }
+
+  if (!data && !error) return <div className="card"><p className="muted">Loading billing…</p></div>
+  const limits = data?.limits || {}
+  const usage = data?.usage || {}
+  const meters = [
+    ['Messages this month', usage.messages_this_month ?? 0, limits.messages_per_month ?? 1],
+    ['Chatbots', usage.bots ?? 0, limits.bots ?? 1],
+    ['Knowledge (MB)', usage.knowledge_mb ?? 0, limits.knowledge_mb ?? 1],
+    ['Team seats', usage.seats ?? 0, limits.seats ?? 1],
+  ]
+
+  return (
+    <div className="stack">
+      <div className="card form">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+          <div>
+            <h3 style={{ margin: 0 }}>Plan & Usage</h3>
+            <p className="muted small" style={{ margin: '4px 0 0' }}>
+              Current plan: <strong style={{ textTransform: 'capitalize' }}>{data?.plan}</strong> ({data?.subscription_status})
+            </p>
+          </div>
+          {canManage && (
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              {data?.plan !== 'pro' && data?.plan !== 'business' && (
+                <button type="button" className="btn btn-primary" disabled={!!busy} onClick={() => startCheckout('pro')}>
+                  {busy === 'pro' ? 'Redirecting…' : 'Upgrade to Pro'}
+                </button>
+              )}
+              {data?.plan !== 'business' && (
+                <button type="button" className="btn" disabled={!!busy} onClick={() => startCheckout('business')}>
+                  {busy === 'business' ? 'Redirecting…' : 'Upgrade to Business'}
+                </button>
+              )}
+              {data?.subscription_status !== 'inactive' && (
+                <button type="button" className="btn" disabled={!!busy} onClick={openPortal}>
+                  {busy === 'portal' ? 'Opening…' : 'Manage subscription'}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+        <Alert>{error}</Alert>
+        <div className="stack" style={{ marginTop: 12 }}>
+          {meters.map(([label, current, limit]) => {
+            const pct = Math.min(100, Math.round((Number(current) / Math.max(1, Number(limit))) * 100))
+            return (
+              <div key={label}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+                  <span className="small">{label}</span>
+                  <span className="small muted">{current} / {limit}</span>
+                </div>
+                <div style={{ height: 8, borderRadius: 999, background: 'var(--border)', overflow: 'hidden' }}>
+                  <div style={{ width: `${pct}%`, height: '100%', background: pct >= 90 ? '#ef4444' : 'var(--accent, #6366f1)' }} />
+                </div>
+              </div>
+            )
+          })}
+        </div>
       </div>
     </div>
   )

@@ -13,6 +13,7 @@ from app.models import Chatbot, User
 from app.models.chatbot import DEFAULT_THEME
 from app.schemas import ChatbotCreate, ChatbotOut, ChatbotUpdate
 from app.services.audit import record_audit_event
+from app.services.billing import enforce_bot_limit
 
 router = APIRouter(prefix="/chatbots", tags=["chatbots"])
 
@@ -48,6 +49,7 @@ def create_chatbot(
     db: DB,
     user: User = Depends(require_role("owner", "admin")),
 ):
+    enforce_bot_limit(db, user.tenant)
     data = body.model_dump(exclude_none=True)
     effective_provider = resolve_provider_name(data.get("llm_provider"))
     effective_model = resolve_model_name(effective_provider, data.get("llm_model"))

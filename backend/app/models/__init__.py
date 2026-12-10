@@ -2,6 +2,7 @@
 
 from app.models.auth import AuditLog, RefreshSession, TeamInvite, UserToken
 from app.models.base import Base
+from app.models.billing import BillingEvent
 from app.models.chatbot import Chatbot
 from app.models.conversation import Conversation, Lead, Message, UnansweredQuestion
 from app.models.integration import Integration
@@ -14,6 +15,7 @@ from app.models.usage import UsageLog
 __all__ = [
     "AuditLog",
     "Base",
+    "BillingEvent",
     "Chatbot",
     "Conversation",
     "Integration",

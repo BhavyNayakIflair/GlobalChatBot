@@ -12,6 +12,7 @@ from app.core.jobs import enqueue_job, get_worker_heartbeat, requeue_job
 from app.models import User
 from app.models.job import Job
 from app.schemas import JobOut, KnowledgeTextCreate, KnowledgeUrlCreate
+from app.services.billing import enforce_knowledge_limit
 
 router = APIRouter(tags=["jobs"])
 
@@ -101,6 +102,7 @@ def enqueue_text_ingestion(
     user: User = Depends(require_role("owner", "admin")),
 ):
     """Enqueue an asynchronous text knowledge ingestion job."""
+    enforce_knowledge_limit(db, user.tenant, len(body.content.encode("utf-8")))
     return enqueue_job(
         db,
         job_type="file_ingestion",
@@ -134,6 +136,7 @@ async def enqueue_file_upload(
             status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
             f"File larger than {max_bytes // (1024 * 1024)} MB",
         )
+    enforce_knowledge_limit(db, user.tenant, len(raw))
     try:
         validate_upload_file(name, raw)
     except FileValidationError as exc:

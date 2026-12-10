@@ -180,4 +180,10 @@ export const gdprApi = {
   deleteTenant: () => data(api.delete('/gdpr/tenant', { params: { confirm: 'DELETE' } })),
 }
 
+export const billingApi = {
+  status: () => data(api.get('/billing/status')),
+  checkout: (plan) => data(api.post('/billing/checkout', { plan })),
+  portal: () => data(api.post('/billing/portal')),
+}
+
 export default api

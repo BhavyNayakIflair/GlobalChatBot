@@ -135,6 +135,13 @@ class Settings(BaseSettings):
     metrics_token: str = ""
     hot_config_cache_ttl_seconds: int = 60
 
+    # Billing (Stripe, disabled by default)
+    billing_enabled: bool = False
+    stripe_secret_key: str = ""
+    stripe_webhook_secret: str = ""
+    stripe_price_pro: str = ""
+    stripe_price_business: str = ""
+
     # Public widget protection
     rate_limit_per_minute: int = 30
     trusted_proxy_ips: list[str] = []
@@ -230,6 +237,8 @@ class Settings(BaseSettings):
                 insecure.append("SMTP_PASSWORD missing for configured SMTP_USER")
             if self.sentry_dsn and not self.sentry_dsn.startswith("https://"):
                 insecure.append("SENTRY_DSN must be an https:// DSN")
+            if self.billing_enabled and (not self.stripe_secret_key or not self.stripe_webhook_secret):
+                insecure.append("STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET are required when BILLING_ENABLED=true")
             if insecure:
                 raise RuntimeError(
                     f"Insecure configuration for production: {', '.join(insecure)}. "

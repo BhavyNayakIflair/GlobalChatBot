@@ -10,6 +10,7 @@ from app.integrations.email import send_email_detailed
 from app.models import AuditLog, RefreshSession, TeamInvite, User
 from app.schemas import AuditLogOut, TeamInviteCreate, TeamInviteOut, TeamUserUpdate, UserOut
 from app.services.audit import record_audit_event
+from app.services.billing import enforce_seat_limit
 
 router = APIRouter(tags=["team & audit"])
 
@@ -124,6 +125,7 @@ def create_invite(
     db: DB,
     actor: User = Depends(require_role("owner")),
 ):
+    enforce_seat_limit(db, actor.tenant)
     email = body.email.lower().strip()
     if db.scalar(select(User).where(User.email == email)):
         raise HTTPException(status.HTTP_409_CONFLICT, "A user with this email already exists")
