@@ -107,6 +107,8 @@ def _issue_session(db: DB, response: Response, user: User, request: Request, *, 
 def _send_account_email(to_email: str, subject: str, body: str) -> None:
     if settings.smtp_host:
         send_email_detailed({}, subject, body, to=to_email)
+    elif settings.app_env == "development":
+        logger.info("[DEV EMAIL] '%s' to %s:\n%s", subject, to_email, body)
     else:
         logger.info("SMTP not configured; skipping email '%s' to %s", subject, to_email)
 
