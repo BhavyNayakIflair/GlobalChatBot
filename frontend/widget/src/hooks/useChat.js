@@ -155,7 +155,8 @@ export function useChat({ apiUrl, botKey }) {
                     .filter((m) => m.id !== assistantId),
                 )
               } else {
-                update((m) => ({ ...m, id: event.message_id, pending: false }))
+                const sources = Array.isArray(event.sources) ? event.sources : []
+                update((m) => ({ ...m, id: event.message_id, pending: false, sources }))
               }
             }
           },

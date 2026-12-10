@@ -1,32 +1,89 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import TypingIndicator from './TypingIndicator'
 
-const URL_RE = /(https?:\/\/[^\s)]+[^\s).,!?])/g
+const LINK_OR_URL_RE = /(\[[^\]]+\]\([^)]+\)|https?:\/\/[^\s)]+[^\s).,!?])/g
+const MD_LINK_RE = /^\[([^\]]+)\]\(([^)]+)\)$/
 const SCRAMBLE_CHARACTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%&*'
 const DELAYED_ANIMATIONS = new Set(['typewriter', 'scramble', 'fade'])
 
-function RichText({ text = '' }) {
-  const blocks = String(text).split('\n')
-  return blocks.map((line, index) => {
-    const trimmed = line.trim()
-    if (trimmed.startsWith('- ')) {
-      return <Fragment key={index}><div>• {renderInline(trimmed.slice(2))}</div></Fragment>
+function safeHttpUrl(raw) {
+  try {
+    const parsed = new URL(String(raw).trim())
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.href : null
+  } catch {
+    return null
+  }
+}
+
+export function RichText({ text = '' }) {
+  const segments = String(text).split(/(```[\s\S]*?```)/g)
+  return segments.map((seg, segIdx) => {
+    if (seg.startsWith('```') && seg.endsWith('```') && seg.length >= 6) {
+      const inner = seg.slice(3, -3).replace(/^[a-zA-Z0-9_-]+\n/, '')
+      return <pre key={segIdx} className="gcb-pre"><code>{inner}</code></pre>
     }
-    return <Fragment key={index}>{index > 0 && <br />}{renderInline(line)}</Fragment>
+    const blocks = seg.split('\n')
+    const out = []
+    let listItems = []
+    let listType = null
+    const flushList = (keyPrefix) => {
+      if (!listItems.length) return
+      const Tag = listType === 'ol' ? 'ol' : 'ul'
+      out.push(<Tag key={`${keyPrefix}-list`} className="gcb-list">{listItems}</Tag>)
+      listItems = []
+      listType = null
+    }
+    blocks.forEach((line, index) => {
+      const trimmed = line.trim()
+      if (/^[-*]\s+/.test(trimmed)) {
+        if (listType && listType !== 'ul') flushList(`${segIdx}-${index}`)
+        listType = 'ul'
+        listItems.push(<li key={`${segIdx}-${index}`}>{renderInline(trimmed.replace(/^[-*]\s+/, ''))}</li>)
+      } else if (/^\d+\.\s+/.test(trimmed)) {
+        if (listType && listType !== 'ol') flushList(`${segIdx}-${index}`)
+        listType = 'ol'
+        listItems.push(<li key={`${segIdx}-${index}`}>{renderInline(trimmed.replace(/^\d+\.\s+/, ''))}</li>)
+      } else {
+        flushList(`${segIdx}-${index}`)
+        if (index > 0 || trimmed) {
+          out.push(
+            <Fragment key={`${segIdx}-${index}`}>
+              {out.length > 0 && <br />}
+              {renderInline(line)}
+            </Fragment>,
+          )
+        }
+      }
+    })
+    flushList(`${segIdx}-end`)
+    return <Fragment key={segIdx}>{out}</Fragment>
   })
 }
 
 function renderInline(line) {
-  return line.split(URL_RE).map((part, index) =>
-    index % 2 === 1
-      ? <a key={index} href={part} target="_blank" rel="noopener noreferrer">{part}</a>
-      : part.split(/(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/g).map((segment, segmentIndex) => {
-        if (segment.startsWith('**') && segment.endsWith('**')) return <strong key={segmentIndex}>{segment.slice(2, -2)}</strong>
-        if (segment.startsWith('`') && segment.endsWith('`')) return <code key={segmentIndex}>{segment.slice(1, -1)}</code>
-        if (segment.startsWith('*') && segment.endsWith('*')) return <em key={segmentIndex}>{segment.slice(1, -1)}</em>
-        return segment
-      }),
-  )
+  return String(line).split(LINK_OR_URL_RE).map((part, index) => {
+    if (index % 2 === 1) {
+      const mdMatch = part.match(MD_LINK_RE)
+      if (mdMatch) {
+        const href = safeHttpUrl(mdMatch[2])
+        if (href) {
+          return <a key={index} href={href} target="_blank" rel="noopener noreferrer">{mdMatch[1]}</a>
+        }
+        return mdMatch[1]
+      }
+      const href = safeHttpUrl(part)
+      if (href) {
+        return <a key={index} href={href} target="_blank" rel="noopener noreferrer">{part}</a>
+      }
+      return part
+    }
+    return part.split(/(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/g).map((segment, segmentIndex) => {
+      if (segment.startsWith('**') && segment.endsWith('**')) return <strong key={segmentIndex}>{segment.slice(2, -2)}</strong>
+      if (segment.startsWith('`') && segment.endsWith('`')) return <code key={segmentIndex}>{segment.slice(1, -1)}</code>
+      if (segment.startsWith('*') && segment.endsWith('*')) return <em key={segmentIndex}>{segment.slice(1, -1)}</em>
+      return segment
+    })
+  })
 }
 
 function AnimatedReply({ text, animation }) {
@@ -84,6 +141,7 @@ function AnimatedReply({ text, animation }) {
 
 export default function MessageList({ messages, welcome, activity, textAnimation = 'stream', suggestions, onSuggestion, onFeedback }) {
   const endRef = useRef(null)
+  const [selectedSource, setSelectedSource] = useState(null)
   useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }) }, [messages, activity])
 
   return (
@@ -110,6 +168,35 @@ export default function MessageList({ messages, welcome, activity, textAnimation
             {message.role === 'assistant'
               ? <AnimatedReply key={`${message.id}-${replyAnimation}`} text={message.content} animation={replyAnimation} />
               : <RichText text={message.content} />}
+            {message.role === 'assistant' && Array.isArray(message.sources) && message.sources.length > 0 && !message.pending && (
+              <div className="gcb-sources">
+                <div className="gcb-sources-row">
+                  {message.sources.map((src, idx) => {
+                    const label = typeof src === 'string' ? src : (src.title || src.source || `Source ${idx + 1}`)
+                    const key = `${message.id}-${idx}`
+                    const isActive = selectedSource?.key === key
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        className={`gcb-source-chip${isActive ? ' active' : ''}`}
+                        onClick={() => setSelectedSource(isActive ? null : { key, label, detail: typeof src === 'object' ? (src.url || src.source || '') : '' })}
+                      >
+                        {label}
+                      </button>
+                    )
+                  })}
+                </div>
+                {selectedSource?.key?.startsWith(`${message.id}-`) && (
+                  <div className="gcb-source-detail" role="region" aria-label="Source citation">
+                    <strong>{selectedSource.label}</strong>
+                    {selectedSource.detail && selectedSource.detail !== selectedSource.label && (
+                      <div className="gcb-source-meta">{selectedSource.detail}</div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
             {message.role === 'assistant' && message.content && !message.pending && (
               <div className="gcb-msg-actions">
                 <button

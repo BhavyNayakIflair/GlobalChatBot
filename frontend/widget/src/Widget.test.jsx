@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import Widget from './Widget'
+import { RichText } from './components/MessageList'
 import { createChatApi } from './services/chatApi'
 
 function makeStreamResponse(events) {
@@ -98,6 +99,10 @@ describe('Widget & chatApi', () => {
     fireEvent.click(screen.getByText('Pricing?'))
 
     await screen.findByText(/Websites start at \$999/)
+    const chip = await screen.findByRole('button', { name: 'Pricing' })
+    fireEvent.click(chip)
+    expect(screen.getByRole('region', { name: 'Source citation' })).toHaveTextContent('Pricing')
+
     const helpfulBtn = screen.getByRole('button', { name: 'Helpful' })
     fireEvent.click(helpfulBtn)
     await waitFor(() => expect(helpfulBtn).toHaveAttribute('aria-pressed', 'true'))
@@ -108,5 +113,26 @@ describe('Widget & chatApi', () => {
 
     const politeMsg = await screen.findByText(/reached our chat capacity/i)
     expect(politeMsg.closest('.gcb-msg')).not.toHaveClass('gcb-msg--error')
+  })
+
+  it('renders safe markdown and blocks script or javascript: injection', () => {
+    const { container } = render(
+      <RichText
+        text={
+          '**Bold** *italic* `inline`\n- item one\n1. step one\n[Docs](https://docs.example.com)\n[XSS](javascript:alert(1))\n<script>alert(1)</script>'
+        }
+      />,
+    )
+    expect(container.querySelector('strong')).toHaveTextContent('Bold')
+    expect(container.querySelector('em')).toHaveTextContent('italic')
+    expect(container.querySelector('code')).toHaveTextContent('inline')
+    expect(container.querySelector('ul li')).toHaveTextContent('item one')
+    expect(container.querySelector('ol li')).toHaveTextContent('step one')
+    const link = container.querySelector('a')
+    expect(link).toHaveAttribute('href', 'https://docs.example.com/')
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+    expect(container.querySelectorAll('a')).toHaveLength(1)
+    expect(container.querySelector('script')).toBeNull()
+    expect(container).toHaveTextContent('<script>alert(1)</script>')
   })
 })
