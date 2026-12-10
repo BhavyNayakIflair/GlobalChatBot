@@ -169,7 +169,7 @@ class ChatEngine:
         if (
             not bypass_confirmation
             and settings.effective_require_tool_confirmation
-            and is_side_effect_tool(name, tool)
+            and is_side_effect_tool(name, tool, sanitized_args)
         ):
             meta = dict(self.conversation.meta or {})
             meta["pending_tool"] = {"name": name, "arguments": sanitized_args}

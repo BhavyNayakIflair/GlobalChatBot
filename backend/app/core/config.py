@@ -142,6 +142,12 @@ class Settings(BaseSettings):
     stripe_price_pro: str = ""
     stripe_price_business: str = ""
 
+    # Real Booking Provider (defaults to 'link'; set 'calcom' for Cal.com API v2)
+    booking_provider: str = "link"
+    calcom_api_key: str = ""
+    calcom_event_type_id: str = ""
+    calcom_base_url: str = "https://api.cal.com/v2"
+
     # Public widget protection
     rate_limit_per_minute: int = 30
     trusted_proxy_ips: list[str] = []

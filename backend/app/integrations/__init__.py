@@ -77,9 +77,18 @@ INTEGRATION_TYPES: dict[str, dict] = {
     },
     "booking": {
         "label": "Appointment booking",
-        "description": "Let the bot offer a booking link (Calendly, Cal.com, Google Calendar, …).",
+        "description": "Share a booking link or connect Cal.com API v2 to list slots and book appointments.",
         "fields": [
-            {"key": "booking_url", "label": "Booking page URL", "type": "text", "required": True},
+            {
+                "key": "provider",
+                "label": "Booking provider",
+                "type": "select",
+                "options": ["link", "calcom"],
+                "default": "link",
+            },
+            {"key": "booking_url", "label": "Booking page URL (used in link mode or fallback)", "type": "text"},
+            {"key": "calcom_api_key", "label": "Cal.com API key (v2)", "type": "password", "secret": True},
+            {"key": "calcom_event_type_id", "label": "Cal.com Event Type ID", "type": "text"},
             {"key": "instructions", "label": "Extra instructions for the visitor", "type": "text"},
         ],
     },

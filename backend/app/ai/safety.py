@@ -99,9 +99,13 @@ def validate_tool_arguments(schema: dict[str, Any] | None, arguments: Any) -> tu
     return True, sanitized, ""
 
 
-def is_side_effect_tool(tool_name: str, tool_obj: Any = None) -> bool:
+def is_side_effect_tool(tool_name: str, tool_obj: Any = None, arguments: dict | None = None) -> bool:
     if tool_name in SIDE_EFFECT_BUILTIN_TOOLS:
         return True
+    if tool_name == "book_appointment":
+        args = arguments or {}
+        if args.get("action") == "book_slot" or (args.get("slot_start") and args.get("attendee_email")):
+            return True
     config = getattr(tool_obj, "config", None)
     if isinstance(config, dict):
         method = str(config.get("method") or "GET").upper()
