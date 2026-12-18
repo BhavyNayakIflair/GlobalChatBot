@@ -9,7 +9,7 @@ COPY frontend/widget/ ./
 RUN npm run build
 
 # 2) Production API + Worker image (non-root, no dev/test deps)
-FROM python:3.12.8-slim
+FROM python:3.15.3-slim
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_DEFAULT_TIMEOUT=60 \
